@@ -1,7 +1,8 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { KeyRound, Laptop, LogOut, ShieldCheck } from "lucide-react";
+import { KeyRound, Laptop, LogOut, ShieldCheck, UserCog } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
@@ -23,9 +24,13 @@ interface SessionItem {
 }
 
 export function SecurityPanel() {
+  const router = useRouter();
   const [sessions, setSessions] = useState<SessionItem[]>([]);
   const [loadingSessions, setLoadingSessions] = useState(true);
   const [savingPw, setSavingPw] = useState(false);
+  const [profileName, setProfileName] = useState("");
+  const [profileEmail, setProfileEmail] = useState("");
+  const [savingProfile, setSavingProfile] = useState(false);
 
   const form = useForm<z.infer<typeof changePasswordSchema>>({
     resolver: zodResolver(changePasswordSchema),
@@ -43,10 +48,21 @@ export function SecurityPanel() {
 
   useEffect(() => {
     let active = true;
-    fetch("/api/auth/sessions")
-      .then(async (res) => (res.ok ? ((await res.json()) as { sessions: SessionItem[] }) : null))
-      .then((data) => {
-        if (active && data) setSessions(data.sessions ?? []);
+    Promise.all([
+      fetch("/api/auth/sessions").then(async (res) =>
+        res.ok ? ((await res.json()) as { sessions: SessionItem[] }) : null,
+      ),
+      fetch("/api/auth/me").then(async (res) =>
+        res.ok ? ((await res.json()) as { user: { name: string; email: string | null } | null }) : null,
+      ),
+    ])
+      .then(([sessData, meData]) => {
+        if (!active) return;
+        if (sessData) setSessions(sessData.sessions ?? []);
+        if (meData?.user) {
+          setProfileName(meData.user.name ?? "");
+          setProfileEmail(meData.user.email ?? "");
+        }
       })
       .finally(() => {
         if (active) setLoadingSessions(false);
@@ -55,6 +71,27 @@ export function SecurityPanel() {
       active = false;
     };
   }, []);
+
+  async function saveProfile(e: React.FormEvent) {
+    e.preventDefault();
+    setSavingProfile(true);
+    try {
+      const res = await fetch("/api/auth/me", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: profileName, email: profileEmail }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error?.message || "Failed to update profile");
+        return;
+      }
+      toast.success("Name & email updated");
+      router.refresh();
+    } finally {
+      setSavingProfile(false);
+    }
+  }
 
   async function onChangePassword(values: z.infer<typeof changePasswordSchema>) {
     setSavingPw(true);
@@ -91,6 +128,37 @@ export function SecurityPanel() {
 
   return (
     <div className="space-y-4">
+      <form onSubmit={saveProfile} className="app-card space-y-4 p-5">
+        <div className="flex items-center gap-2">
+          <UserCog className="size-4" />
+          <h2 className="text-base font-semibold">Account Name &amp; Email</h2>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="space-y-1">
+            <Label htmlFor="acc-name">Full Name</Label>
+            <Input
+              id="acc-name"
+              value={profileName}
+              onChange={(e) => setProfileName(e.target.value)}
+              placeholder="Your Name"
+            />
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="acc-email">Login Email</Label>
+            <Input
+              id="acc-email"
+              type="email"
+              value={profileEmail}
+              onChange={(e) => setProfileEmail(e.target.value)}
+              placeholder="admin@yourdomain.com"
+            />
+          </div>
+        </div>
+        <Button type="submit" size="sm" className="rounded-full" disabled={savingProfile}>
+          {savingProfile ? "Saving..." : "Save Name & Email"}
+        </Button>
+      </form>
+
       <form onSubmit={form.handleSubmit(onChangePassword)} className="app-card space-y-4 p-5">
         <div className="flex items-center gap-2">
           <KeyRound className="size-4" />
