@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Geist_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import { Toaster } from "@/components/ui/sonner";
 import { PwaProvider } from "@/components/shared/pwa-provider";
+import { getPublicSalonProfile } from "@/server/services/catalog.service";
 import "./globals.css";
 
 const plusJakarta = Plus_Jakarta_Sans({
@@ -15,27 +16,35 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
-export const metadata: Metadata = {
-  title: {
-    default: "Atelier Luxe Salon | Book Hair, Skin & Nail Rituals",
-    template: "%s | Atelier Luxe Salon",
-  },
-  description:
-    "Quiet luxury beauty & hair studio. Explore curated treatments, view live stylist slots, and confirm your appointment in seconds.",
-  applicationName: "Atelier Luxe Salon",
-  appleWebApp: {
-    capable: true,
-    statusBarStyle: "default",
-    title: "Atelier Luxe",
-  },
-  formatDetection: {
-    telephone: false,
-  },
-  icons: {
-    icon: "/icons/icon-192x192.png",
-    apple: "/icons/apple-touch-icon.png",
-  },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const salon = await getPublicSalonProfile().catch(() => null);
+  const salonName = salon?.name || "Atelier Luxe Salon";
+  const logo = salon?.logoUrl || "/icons/icon-192x192.png";
+
+  return {
+    title: {
+      default: `${salonName} | Book Hair, Skin & Grooming Rituals`,
+      template: `%s | ${salonName}`,
+    },
+    description:
+      salon?.description ||
+      "Quiet luxury beauty & hair studio. Explore curated treatments, view live stylist slots, and confirm your appointment in seconds.",
+    applicationName: salonName,
+    appleWebApp: {
+      capable: true,
+      statusBarStyle: "default",
+      title: salonName,
+    },
+    formatDetection: {
+      telephone: false,
+    },
+    icons: {
+      icon: logo,
+      shortcut: logo,
+      apple: logo,
+    },
+  };
+}
 
 export const viewport: Viewport = {
   themeColor: "#FAF9F7",

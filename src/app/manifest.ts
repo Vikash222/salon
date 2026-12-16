@@ -1,17 +1,32 @@
 import type { MetadataRoute } from "next";
+import { getPublicSalonProfile } from "@/server/services/catalog.service";
 
-export default function manifest(): MetadataRoute.Manifest {
+export default async function manifest(): Promise<MetadataRoute.Manifest> {
+  const salon = await getPublicSalonProfile().catch(() => null);
+  const salonName = salon?.name || "Atelier Luxe Salon";
+  const customLogo = salon?.logoUrl;
+
   return {
-    name: "Atelier Luxe Salon",
-    short_name: "Atelier Luxe",
+    name: salonName,
+    short_name: salonName.slice(0, 16),
     description:
-      "Quiet luxury hair, skin & nail rituals. Book live stylist slots in seconds.",
+      salon?.tagline ||
+      "Quiet luxury hair, skin & grooming rituals. Book live stylist slots in seconds.",
     start_url: "/",
     display: "standalone",
     orientation: "portrait",
     background_color: "#FAF9F7",
-    theme_color: "#1C1917",
+    theme_color: salon?.primaryColor || "#1C1917",
     icons: [
+      ...(customLogo
+        ? [
+            {
+              src: customLogo,
+              sizes: "192x192",
+              type: "image/png",
+            },
+          ]
+        : []),
       {
         src: "/icons/icon-192x192.png",
         sizes: "192x192",
