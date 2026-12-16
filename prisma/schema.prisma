@@ -1,0 +1,718 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRoleType {
+  CUSTOMER
+  STAFF
+  ADMIN
+}
+
+enum OtpChannel {
+  EMAIL
+  SMS
+}
+
+enum OtpPurpose {
+  LOGIN
+  REGISTER
+  VERIFY
+  RESET_PASSWORD
+}
+
+enum AppointmentStatus {
+  PENDING_PAYMENT
+  CONFIRMED
+  CHECKED_IN
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
+enum PaymentMode {
+  ONLINE_FULL
+  ONLINE_ADVANCE
+  PAY_AT_SALON
+}
+
+enum PaymentProvider {
+  RAZORPAY
+  SALON_CASH
+  SALON_UPI
+}
+
+enum PaymentType {
+  FULL
+  ADVANCE
+  BALANCE
+}
+
+enum PaymentStatus {
+  CREATED
+  PENDING
+  CAPTURED
+  FAILED
+  REFUNDED
+  PARTIALLY_REFUNDED
+}
+
+enum RefundStatus {
+  PENDING
+  PROCESSED
+  FAILED
+}
+
+enum DiscountType {
+  PERCENT
+  FLAT
+}
+
+enum NotificationChannel {
+  IN_APP
+  EMAIL
+  SMS
+  PUSH
+}
+
+enum NotificationType {
+  BOOKING_CONFIRMED
+  BOOKING_CANCELLED
+  BOOKING_RESCHEDULED
+  PAYMENT_RECEIPT
+  REMINDER
+  OTP
+}
+
+enum NotificationStatus {
+  QUEUED
+  SENT
+  FAILED
+}
+
+enum MediaProvider {
+  CLOUDINARY
+  LOCAL
+}
+
+model User {
+  id              String       @id @default(cuid())
+  email           String?      @unique
+  phone           String?      @unique
+  name            String
+  passwordHash    String?      @map("password_hash")
+  avatarUrl       String?      @map("avatar_url")
+  roleType        UserRoleType @default(CUSTOMER) @map("role_type")
+  isActive        Boolean      @default(true) @map("is_active")
+  emailVerifiedAt     DateTime?    @map("email_verified_at") @db.Timestamptz(6)
+  phoneVerifiedAt     DateTime?    @map("phone_verified_at") @db.Timestamptz(6)
+  failedLoginAttempts Int          @default(0) @map("failed_login_attempts")
+  lockedUntil         DateTime?    @map("locked_until") @db.Timestamptz(6)
+  passwordChangedAt   DateTime?    @map("password_changed_at") @db.Timestamptz(6)
+  createdAt           DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  customerProfile   CustomerProfile?
+  adminUser         AdminUser?
+  staffProfile      Staff?
+  sessions          Session[]
+  appointments      Appointment[]
+  favoriteServices  FavoriteService[]
+  reviews           Review[]
+  notifications     Notification[]
+  pushSubscriptions PushSubscription[]
+  uploadedMedia     Media[]
+  auditLogs         AuditLog[]
+  processedRefunds  Refund[]
+
+  @@index([roleType])
+  @@map("users")
+}
+
+model CustomerProfile {
+  id               String    @id @default(cuid())
+  userId           String    @unique @map("user_id")
+  preferredStaffId String?   @map("preferred_staff_id")
+  dateOfBirth      DateTime? @map("date_of_birth") @db.Date
+  notes            String?
+  loyaltyPoints    Int       @default(0) @map("loyalty_points")
+  marketingOptIn   Boolean   @default(true) @map("marketing_opt_in")
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user           User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  preferredStaff Staff? @relation(fields: [preferredStaffId], references: [id], onDelete: SetNull)
+
+  @@map("customer_profiles")
+}
+
+model Role {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  isSystem    Boolean  @default(false) @map("is_system")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  permissions RolePermission[]
+  adminUsers  AdminUser[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id          String @id @default(cuid())
+  key         String @unique
+  description String
+
+  roles RolePermission[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       String @map("role_id")
+  permissionId String @map("permission_id")
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model AdminUser {
+  id        String   @id @default(cuid())
+  userId    String   @unique @map("user_id")
+  roleId    String   @map("role_id")
+  title     String   @default("Salon Administrator")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Restrict)
+
+  @@index([roleId])
+  @@map("admin_users")
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique @map("token_hash")
+  userId    String   @map("user_id")
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+  userAgent String?  @map("user_agent")
+  ipAddress String?  @map("ip_address")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+model OtpVerification {
+  id          String     @id @default(cuid())
+  identifier  String
+  channel     OtpChannel
+  purpose     OtpPurpose @default(LOGIN)
+  codeHash    String     @map("code_hash")
+  attempts    Int        @default(0)
+  maxAttempts Int        @default(5) @map("max_attempts")
+  expiresAt   DateTime   @map("expires_at") @db.Timestamptz(6)
+  consumedAt  DateTime?  @map("consumed_at") @db.Timestamptz(6)
+  createdAt   DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([identifier, purpose, createdAt])
+  @@map("otp_verifications")
+}
+
+model PushSubscription {
+  id        String   @id @default(cuid())
+  userId    String?  @map("user_id")
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  userAgent String?  @map("user_agent")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("push_subscriptions")
+}
+
+model Salon {
+  id                    String   @id @default(cuid())
+  slug                  String   @unique @default("main")
+  name                  String
+  tagline               String?
+  description           String?
+  email                 String
+  phone                 String
+  whatsapp              String?
+  addressLine1          String   @map("address_line_1")
+  addressLine2          String?  @map("address_line_2")
+  city                  String
+  state                 String
+  postalCode            String   @map("postal_code")
+  country               String   @default("India")
+  googleMapsUrl         String?  @map("google_maps_url")
+  latitude              Float?
+  longitude             Float?
+  timezone              String   @default("Asia/Kolkata")
+  currency              String   @default("INR")
+  slotIntervalMin       Int      @default(15) @map("slot_interval_min")
+  bookingBufferMin      Int      @default(10) @map("booking_buffer_min")
+  advanceBookingDays    Int      @default(30) @map("advance_booking_days")
+  minCancelHours        Int      @default(4) @map("min_cancel_hours")
+  allowAdvancePayment   Boolean  @default(true) @map("allow_advance_payment")
+  advancePaymentPercent Int      @default(30) @map("advance_payment_percent")
+  allowPayAtSalon       Boolean  @default(true) @map("allow_pay_at_salon")
+  businessHours         Json     @map("business_hours")
+  logoUrl               String?  @map("logo_url")
+  primaryColor          String   @default("#1C1917") @map("primary_color")
+  accentColor           String   @default("#B45309") @map("accent_color")
+  createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  categories   ServiceCategory[]
+  services     Service[]
+  staff        Staff[]
+  appointments Appointment[]
+  coupons      Coupon[]
+  reviews      Review[]
+
+  @@map("salons")
+}
+
+model ServiceCategory {
+  id          String   @id @default(cuid())
+  salonId     String   @map("salon_id")
+  name        String
+  slug        String   @unique
+  description String?
+  imageUrl    String?  @map("image_url")
+  sortOrder   Int      @default(0) @map("sort_order")
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  salon    Salon     @relation(fields: [salonId], references: [id], onDelete: Cascade)
+  services Service[]
+
+  @@index([salonId, isActive, sortOrder])
+  @@map("service_categories")
+}
+
+model Service {
+  id                 String   @id @default(cuid())
+  salonId            String   @map("salon_id")
+  categoryId         String   @map("category_id")
+  name               String
+  slug               String   @unique
+  shortDesc          String?  @map("short_desc")
+  description        String
+  durationMin        Int      @map("duration_min")
+  bufferAfterMin     Int      @default(0) @map("buffer_after_min")
+  pricePaise         Int      @map("price_paise")
+  discountPricePaise Int?     @map("discount_price_paise")
+  imageUrl           String?  @map("image_url")
+  isFeatured         Boolean  @default(false) @map("is_featured")
+  isPopular          Boolean  @default(false) @map("is_popular")
+  isActive           Boolean  @default(true) @map("is_active")
+  sortOrder          Int      @default(0) @map("sort_order")
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  salon               Salon                @relation(fields: [salonId], references: [id], onDelete: Cascade)
+  category            ServiceCategory      @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  staffServices       StaffService[]
+  appointmentServices AppointmentService[]
+  favoritedBy         FavoriteService[]
+  reviews             Review[]
+
+  @@index([salonId, categoryId, isActive])
+  @@index([isFeatured, isPopular, isActive])
+  @@map("services")
+}
+
+model FavoriteService {
+  userId    String   @map("user_id")
+  serviceId String   @map("service_id")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  service Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@id([userId, serviceId])
+  @@map("favorite_services")
+}
+
+model Staff {
+  id              String   @id @default(cuid())
+  salonId         String   @map("salon_id")
+  userId          String?  @unique @map("user_id")
+  name            String
+  slug            String   @unique
+  title           String
+  bio             String?
+  specialty       String?
+  avatarUrl       String?  @map("avatar_url")
+  phone           String?
+  email           String?
+  experienceYears Int      @default(1) @map("experience_years")
+  rating          Float    @default(5.0)
+  isActive        Boolean  @default(true) @map("is_active")
+  sortOrder       Int      @default(0) @map("sort_order")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  salon          Salon             @relation(fields: [salonId], references: [id], onDelete: Cascade)
+  user           User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
+  services       StaffService[]
+  schedules      StaffSchedule[]
+  breaks         StaffBreak[]
+  leaves         StaffLeave[]
+  appointments   Appointment[]
+  preferredBy    CustomerProfile[]
+  reviews        Review[]
+
+  @@index([salonId, isActive, sortOrder])
+  @@map("staff")
+}
+
+model StaffService {
+  staffId   String @map("staff_id")
+  serviceId String @map("service_id")
+
+  staff   Staff   @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  service Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@id([staffId, serviceId])
+  @@index([serviceId])
+  @@map("staff_services")
+}
+
+model StaffSchedule {
+  id        String  @id @default(cuid())
+  staffId   String  @map("staff_id")
+  dayOfWeek Int     @map("day_of_week")
+  startTime String  @map("start_time")
+  endTime   String  @map("end_time")
+  isWorking Boolean @default(true) @map("is_working")
+
+  staff Staff @relation(fields: [staffId], references: [id], onDelete: Cascade)
+
+  @@unique([staffId, dayOfWeek])
+  @@map("staff_schedules")
+}
+
+model StaffBreak {
+  id        String  @id @default(cuid())
+  staffId   String  @map("staff_id")
+  dayOfWeek Int?    @map("day_of_week")
+  label     String  @default("Break")
+  startTime String  @map("start_time")
+  endTime   String  @map("end_time")
+  isActive  Boolean @default(true) @map("is_active")
+
+  staff Staff @relation(fields: [staffId], references: [id], onDelete: Cascade)
+
+  @@index([staffId, isActive])
+  @@map("staff_breaks")
+}
+
+model StaffLeave {
+  id        String   @id @default(cuid())
+  staffId   String   @map("staff_id")
+  startDate DateTime @map("start_date") @db.Timestamptz(6)
+  endDate   DateTime @map("end_date") @db.Timestamptz(6)
+  reason    String?
+  isFullDay Boolean  @default(true) @map("is_full_day")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  staff Staff @relation(fields: [staffId], references: [id], onDelete: Cascade)
+
+  @@index([staffId, startDate, endDate])
+  @@map("staff_leaves")
+}
+
+model Appointment {
+  id                 String            @id @default(cuid())
+  bookingCode        String            @unique @map("booking_code")
+  salonId            String            @map("salon_id")
+  customerId         String            @map("customer_id")
+  staffId            String            @map("staff_id")
+  couponId           String?           @map("coupon_id")
+  customerName       String            @map("customer_name")
+  customerEmail      String?           @map("customer_email")
+  customerPhone      String            @map("customer_phone")
+  notes              String?
+  startAt            DateTime          @map("start_at") @db.Timestamptz(6)
+  endAt              DateTime          @map("end_at") @db.Timestamptz(6)
+  bufferEndAt        DateTime          @map("buffer_end_at") @db.Timestamptz(6)
+  timezone           String            @default("Asia/Kolkata")
+  status             AppointmentStatus @default(CONFIRMED)
+  paymentMode        PaymentMode       @default(PAY_AT_SALON) @map("payment_mode")
+  paymentExpiresAt   DateTime?         @map("payment_expires_at") @db.Timestamptz(6)
+  subtotalPaise      Int               @map("subtotal_paise")
+  discountPaise      Int               @default(0) @map("discount_paise")
+  totalPaise         Int               @map("total_paise")
+  amountPaidPaise    Int               @default(0) @map("amount_paid_paise")
+  amountDuePaise     Int               @default(0) @map("amount_due_paise")
+  cancelledAt        DateTime?         @map("cancelled_at") @db.Timestamptz(6)
+  cancellationReason String?           @map("cancellation_reason")
+  rescheduledFromId  String?           @map("rescheduled_from_id")
+  createdAt          DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  salon         Salon                @relation(fields: [salonId], references: [id], onDelete: Cascade)
+  customer      User                 @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  staff         Staff                @relation(fields: [staffId], references: [id], onDelete: Restrict)
+  coupon        Coupon?              @relation(fields: [couponId], references: [id], onDelete: SetNull)
+  services      AppointmentService[]
+  payments      Payment[]
+  refunds       Refund[]
+  review        Review?
+  notifications Notification[]
+
+  @@index([staffId, startAt, bufferEndAt])
+  @@index([customerId, startAt])
+  @@index([salonId, status, startAt])
+  @@map("appointments")
+}
+
+model AppointmentService {
+  id                 String @id @default(cuid())
+  appointmentId      String @map("appointment_id")
+  serviceId          String @map("service_id")
+  serviceName        String @map("service_name")
+  durationMin        Int    @map("duration_min")
+  pricePaise         Int    @map("price_paise")
+  discountPricePaise Int?   @map("discount_price_paise")
+
+  appointment Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  service     Service     @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+
+  @@index([appointmentId])
+  @@index([serviceId])
+  @@map("appointment_services")
+}
+
+model Payment {
+  id                String          @id @default(cuid())
+  appointmentId     String          @map("appointment_id")
+  provider          PaymentProvider
+  paymentType       PaymentType     @default(FULL) @map("payment_type")
+  status            PaymentStatus   @default(CREATED)
+  amountPaise       Int             @map("amount_paise")
+  currency          String          @default("INR")
+  razorpayOrderId   String?         @unique @map("razorpay_order_id")
+  razorpayPaymentId String?         @unique @map("razorpay_payment_id")
+  razorpaySignature String?         @map("razorpay_signature")
+  receiptNumber     String          @unique @map("receipt_number")
+  failureReason     String?         @map("failure_reason")
+  rawPayload        Json?           @map("raw_payload")
+  paidAt            DateTime?       @map("paid_at") @db.Timestamptz(6)
+  createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  appointment Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  refunds     Refund[]
+
+  @@index([appointmentId, status])
+  @@map("payments")
+}
+
+model PaymentWebhookEvent {
+  id          String   @id @default(cuid())
+  provider    String   @default("razorpay")
+  eventId     String   @unique @map("event_id")
+  eventType   String   @map("event_type")
+  payload     Json
+  processedAt DateTime @default(now()) @map("processed_at") @db.Timestamptz(6)
+
+  @@map("payment_webhook_events")
+}
+
+model Refund {
+  id              String       @id @default(cuid())
+  paymentId       String       @map("payment_id")
+  appointmentId   String       @map("appointment_id")
+  processedById   String?      @map("processed_by_id")
+  amountPaise     Int          @map("amount_paise")
+  reason          String?
+  razorpayRefundId String?     @unique @map("razorpay_refund_id")
+  status          RefundStatus @default(PENDING)
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  payment     Payment     @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  appointment Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  processedBy User?       @relation(fields: [processedById], references: [id], onDelete: SetNull)
+
+  @@index([paymentId])
+  @@index([appointmentId])
+  @@map("refunds")
+}
+
+model Coupon {
+  id               String       @id @default(cuid())
+  salonId          String       @map("salon_id")
+  code             String       @unique
+  title            String
+  description      String?
+  discountType     DiscountType @map("discount_type")
+  discountValue    Int          @map("discount_value")
+  minOrderPaise    Int          @default(0) @map("min_order_paise")
+  maxDiscountPaise Int?         @map("max_discount_paise")
+  usageLimit       Int?         @map("usage_limit")
+  usedCount        Int          @default(0) @map("used_count")
+  startsAt         DateTime?    @map("starts_at") @db.Timestamptz(6)
+  endsAt           DateTime?    @map("ends_at") @db.Timestamptz(6)
+  isActive         Boolean      @default(true) @map("is_active")
+  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  salon        Salon         @relation(fields: [salonId], references: [id], onDelete: Cascade)
+  appointments Appointment[]
+
+  @@index([salonId, isActive])
+  @@map("coupons")
+}
+
+model Review {
+  id            String   @id @default(cuid())
+  salonId       String   @map("salon_id")
+  userId        String?  @map("user_id")
+  appointmentId String?  @unique @map("appointment_id")
+  serviceId     String?  @map("service_id")
+  staffId       String?  @map("staff_id")
+  authorName    String   @map("author_name")
+  rating        Int
+  comment       String
+  isVerified    Boolean  @default(false) @map("is_verified")
+  isPublished   Boolean  @default(true) @map("is_published")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  salon       Salon        @relation(fields: [salonId], references: [id], onDelete: Cascade)
+  user        User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  appointment Appointment? @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  service     Service?     @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+  staff       Staff?       @relation(fields: [staffId], references: [id], onDelete: SetNull)
+
+  @@index([salonId, isPublished, createdAt])
+  @@map("reviews")
+}
+
+model Notification {
+  id            String              @id @default(cuid())
+  userId        String?             @map("user_id")
+  appointmentId String?             @map("appointment_id")
+  channel       NotificationChannel
+  type          NotificationType
+  title         String
+  body          String
+  recipient     String?
+  status        NotificationStatus  @default(QUEUED)
+  errorMessage  String?             @map("error_message")
+  readAt        DateTime?           @map("read_at") @db.Timestamptz(6)
+  sentAt        DateTime?           @map("sent_at") @db.Timestamptz(6)
+  createdAt     DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user        User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  appointment Appointment? @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+
+  @@index([userId, readAt, createdAt])
+  @@index([appointmentId])
+  @@map("notifications")
+}
+
+model CmsPage {
+  id             String   @id @default(cuid())
+  slug           String   @unique
+  title          String
+  seoTitle       String?  @map("seo_title")
+  seoDescription String?  @map("seo_description")
+  content        Json
+  isPublished    Boolean  @default(true) @map("is_published")
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  sections CmsSection[]
+
+  @@map("cms_pages")
+}
+
+model CmsSection {
+  id        String   @id @default(cuid())
+  pageSlug  String   @map("page_slug")
+  key       String
+  title     String?
+  subtitle  String?
+  badge     String?
+  ctaText   String?  @map("cta_text")
+  ctaHref   String?  @map("cta_href")
+  imageUrl  String?  @map("image_url")
+  data      Json?
+  sortOrder Int      @default(0) @map("sort_order")
+  isActive  Boolean  @default(true) @map("is_active")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  page CmsPage @relation(fields: [pageSlug], references: [slug], onDelete: Cascade)
+
+  @@unique([pageSlug, key])
+  @@index([pageSlug, isActive, sortOrder])
+  @@map("cms_sections")
+}
+
+model Media {
+  id          String        @id @default(cuid())
+  title       String
+  altText     String?       @map("alt_text")
+  folder      String        @default("salon")
+  url         String
+  publicId    String?       @unique @map("public_id")
+  provider    MediaProvider @default(LOCAL)
+  mimeType    String?       @map("mime_type")
+  width       Int?
+  height      Int?
+  bytes       Int?
+  createdById String?       @map("created_by_id")
+  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  createdBy User? @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([folder, createdAt])
+  @@map("media")
+}
+
+model Setting {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  value     Json
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("settings")
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  actorUserId String?  @map("actor_user_id")
+  action      String
+  entityType  String   @map("entity_type")
+  entityId    String   @map("entity_id")
+  metadata    Json?
+  ipAddress   String?  @map("ip_address")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  actor User? @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([entityType, entityId])
+  @@index([actorUserId, createdAt])
+  @@map("audit_logs")
+}
