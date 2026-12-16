@@ -447,7 +447,8 @@ export function BookingWizard({
             }),
           });
           if (!verifyRes.ok) {
-            toast.error("Payment signature verification failed");
+            const verifyErr = await verifyRes.json().catch(() => ({}));
+            toast.error(verifyErr.error?.message || "Payment signature verification failed");
             setSubmitting(false);
             return;
           }
