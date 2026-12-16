@@ -2,9 +2,10 @@
 
 import { Calendar, Plus, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { ImagePickerField } from "@/components/admin/image-picker-field";
+import { SegmentFilterPills } from "@/components/admin/segment-filter-pills";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -17,13 +18,16 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { formatDateInZone, formatTimeInZone } from "@/lib/format";
+import type { GenderSegmentType, SalonBusinessTypeValue } from "@/lib/gender";
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 interface StaffRow {
   id: string;
+  segment: GenderSegmentType;
   name: string;
   slug: string;
   title: string;
@@ -43,12 +47,17 @@ export function StaffManagerClient({
   staffList,
   allServices,
   canManage = true,
+  businessType = "UNISEX",
 }: {
   staffList: StaffRow[];
-  allServices: Array<{ id: string; name: string }>;
+  allServices: Array<{ id: string; name: string; segment: GenderSegmentType }>;
   canManage?: boolean;
+  businessType?: SalonBusinessTypeValue;
 }) {
   const router = useRouter();
+  const defaultSegment: GenderSegmentType =
+    businessType === "MEN_ONLY" ? "MEN" : "WOMEN";
+  const [segmentFilter, setSegmentFilter] = useState<"ALL" | GenderSegmentType>("ALL");
   const [open, setOpen] = useState(false);
   const [breakOpen, setBreakOpen] = useState<string | null>(null);
   const [leaveOpen, setLeaveOpen] = useState<string | null>(null);
@@ -56,6 +65,7 @@ export function StaffManagerClient({
 
   const [form, setForm] = useState({
     id: "",
+    segment: defaultSegment,
     name: "",
     slug: "",
     title: "",
@@ -75,9 +85,23 @@ export function StaffManagerClient({
   const [breakForm, setBreakForm] = useState({ label: "Lunch Break", startTime: "13:30", endTime: "14:15" });
   const [leaveForm, setLeaveForm] = useState({ startDate: "", endDate: "", reason: "" });
 
+  const visibleStaff = useMemo(
+    () =>
+      segmentFilter === "ALL"
+        ? staffList
+        : staffList.filter((m) => m.segment === segmentFilter),
+    [staffList, segmentFilter],
+  );
+
+  const assignableServices = useMemo(
+    () => allServices.filter((svc) => svc.segment === form.segment),
+    [allServices, form.segment],
+  );
+
   function editMember(m: StaffRow) {
     setForm({
       id: m.id,
+      segment: m.segment,
       name: m.name,
       slug: m.slug,
       title: m.title,
@@ -171,19 +195,30 @@ export function StaffManagerClient({
 
   return (
     <div className="space-y-4">
-      {canManage ? (
-        <div className="flex justify-end">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <SegmentFilterPills
+          value={segmentFilter}
+          onChange={setSegmentFilter}
+          businessType={businessType}
+        />
+        {canManage ? (
           <Button
             size="sm"
             className="rounded-full"
             onClick={() => {
+              const targetSeg: GenderSegmentType =
+                segmentFilter === "ALL" ? defaultSegment : segmentFilter;
               setForm({
                 id: "",
+                segment: targetSeg,
                 name: "",
                 slug: "",
                 title: "",
                 specialty: "",
-                avatarUrl: "/images/salon/service-hair.png",
+                avatarUrl:
+                  targetSeg === "MEN"
+                    ? "/images/salon/gender-men.png"
+                    : "/images/salon/service-hair.png",
                 experienceYears: 4,
                 isActive: true,
                 serviceIds: [],
@@ -199,19 +234,24 @@ export function StaffManagerClient({
           >
             <Plus className="mr-1 size-3.5" /> Add Specialist
           </Button>
-        </div>
-      ) : (
-        <div className="rounded-xl border border-border bg-muted/40 px-4 py-2.5 text-xs text-muted-foreground">
-          Read-only schedule view for your role. Contact a Salon Manager or Super Admin to edit shifts.
-        </div>
-      )}
+        ) : (
+          <div className="rounded-xl border border-border bg-muted/40 px-4 py-2 text-xs text-muted-foreground">
+            Read-only schedule view for your role. Contact a Salon Manager or Super Admin to edit shifts.
+          </div>
+        )}
+      </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        {staffList.map((m) => (
+        {visibleStaff.map((m) => (
           <div key={m.id} className="app-card space-y-4 p-5">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h2 className="text-base font-semibold">{m.name}</h2>
+                <div className="flex items-center gap-2">
+                  <h2 className="text-base font-semibold">{m.name}</h2>
+                  <Badge variant="outline" className="rounded-full text-[10px]">
+                    {m.segment}
+                  </Badge>
+                </div>
                 <p className="text-xs text-muted-foreground">{m.title}</p>
               </div>
               <div className="flex items-center gap-2">
@@ -318,6 +358,28 @@ export function StaffManagerClient({
             <DialogTitle>{form.id ? "Edit Specialist" : "Add Specialist"}</DialogTitle>
           </DialogHeader>
           <div className="space-y-4 text-sm">
+            <div className="space-y-1">
+              <Label>Gender Experience</Label>
+              <Select
+                value={form.segment}
+                onValueChange={(v) => {
+                  const nextSeg = v as GenderSegmentType;
+                  setForm((p) => ({
+                    ...p,
+                    segment: nextSeg,
+                    serviceIds: p.serviceIds.filter((id) =>
+                      allServices.some((s) => s.id === id && s.segment === nextSeg),
+                    ),
+                  }));
+                }}
+              >
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="MEN">MEN</SelectItem>
+                  <SelectItem value="WOMEN">WOMEN</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1">
                 <Label>Name</Label>
@@ -347,9 +409,9 @@ export function StaffManagerClient({
             />
 
             <div className="space-y-1.5">
-              <Label>Assigned Services</Label>
+              <Label>Assigned {form.segment} Services</Label>
               <div className="grid grid-cols-1 gap-2 rounded-xl border border-border p-3 sm:grid-cols-2">
-                {allServices.map((svc) => (
+                {assignableServices.map((svc) => (
                   <label key={svc.id} className="flex items-center gap-2 text-xs">
                     <Checkbox
                       checked={form.serviceIds.includes(svc.id)}

@@ -18,6 +18,7 @@ export async function POST(
       appointmentId: id,
       actorUserId: user.id,
       isAdmin: user.roleType === UserRoleType.ADMIN,
+      adminSalonId: user.salonId ?? undefined,
       startAtIso: input.startAtIso,
       staffId: input.staffId,
     });

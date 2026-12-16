@@ -5,16 +5,20 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { ImagePickerField } from "@/components/admin/image-picker-field";
 import { SettingsManagerClient } from "@/components/admin/settings-manager-client";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import type { GenderExperienceItem, GenderSegmentType, SalonBusinessTypeValue } from "@/lib/gender";
 
 interface CmsSectionItem {
   id: string;
   pageSlug: string;
+  segment: GenderSegmentType | null;
   key: string;
   title: string | null;
   subtitle: string | null;
@@ -41,11 +45,17 @@ export function CmsManagerClient({
   salon,
   socialLinks,
   integrations,
+  isSuperAdmin = false,
+  businessType = "UNISEX",
+  genderExperiences = [],
 }: {
   pages: CmsPageItem[];
   salon?: Parameters<typeof SettingsManagerClient>[0]["salon"] | null;
   socialLinks?: Record<string, string>;
   integrations?: Parameters<typeof SettingsManagerClient>[0]["integrations"] | null;
+  isSuperAdmin?: boolean;
+  businessType?: SalonBusinessTypeValue;
+  genderExperiences?: GenderExperienceItem[];
 }) {
   const router = useRouter();
   const homePage = pages.find((p) => p.slug === "home");
@@ -69,6 +79,7 @@ export function CmsManagerClient({
           data: {
             pageSlug: sec.pageSlug,
             key: sec.key,
+            segment: sec.segment ?? null,
             title: sec.title ?? "",
             subtitle: sec.subtitle ?? "",
             badge: sec.badge ?? "",
@@ -127,6 +138,28 @@ export function CmsManagerClient({
     }
   }
 
+  const [cleaningDb, setCleaningDb] = useState(false);
+
+  async function runDatabaseCleanup() {
+    setCleaningDb(true);
+    try {
+      const res = await fetch("/api/admin/maintenance/cleanup", { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error?.message || "Database cleanup failed");
+        return;
+      }
+      const d = data.data.deleted;
+      toast.success(
+        `Cleaned ${d.total} records (${d.sessions} sessions, ${d.otps} OTPs, ${d.notifications} notifications, ${d.auditLogs} logs, ${d.webhookEvents} webhooks)`
+      );
+    } catch {
+      toast.error("Database cleanup failed");
+    } finally {
+      setCleaningDb(false);
+    }
+  }
+
   return (
     <Tabs defaultValue="sections" className="space-y-4">
       <TabsList className="flex flex-wrap h-auto gap-1">
@@ -140,16 +173,44 @@ export function CmsManagerClient({
       <TabsContent value="sections" className="space-y-4">
         {sections.map((sec, idx) => (
           <div key={sec.id} className="app-card space-y-3 p-5">
-            <div className="flex items-center justify-between">
-              <h2 className="font-mono text-sm font-semibold uppercase">{sec.key}</h2>
-              <Switch
-                checked={sec.isActive}
-                onCheckedChange={(v) =>
-                  setSections((prev) =>
-                    prev.map((item, i) => (i === idx ? { ...item, isActive: v } : item)),
-                  )
-                }
-              />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <h2 className="font-mono text-sm font-semibold uppercase">{sec.key}</h2>
+                <Badge variant="secondary" className="rounded-full text-[10px]">
+                  {sec.segment ?? "ALL / SHARED"}
+                </Badge>
+              </div>
+              <div className="flex items-center gap-3">
+                <Select
+                  value={sec.segment ?? "ALL"}
+                  onValueChange={(val) =>
+                    setSections((prev) =>
+                      prev.map((item, i) =>
+                        i === idx
+                          ? { ...item, segment: val === "ALL" ? null : (val as GenderSegmentType) }
+                          : item,
+                      ),
+                    )
+                  }
+                >
+                  <SelectTrigger className="h-8 w-36 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ALL">All / Shared</SelectItem>
+                    <SelectItem value="MEN">Men Only</SelectItem>
+                    <SelectItem value="WOMEN">Women Only</SelectItem>
+                  </SelectContent>
+                </Select>
+                <Switch
+                  checked={sec.isActive}
+                  onCheckedChange={(v) =>
+                    setSections((prev) =>
+                      prev.map((item, i) => (i === idx ? { ...item, isActive: v } : item)),
+                    )
+                  }
+                />
+              </div>
             </div>
 
             <div className="space-y-1">
@@ -297,13 +358,35 @@ export function CmsManagerClient({
         ))}
       </TabsContent>
       {salon && integrations ? (
-        <TabsContent value="integrations">
+        <TabsContent value="integrations" className="space-y-4">
           <SettingsManagerClient
             salon={salon}
             socialLinks={socialLinks ?? {}}
             integrations={integrations}
+            isSuperAdmin={isSuperAdmin}
+            businessType={businessType}
+            genderExperiences={genderExperiences}
             defaultTab="integrations"
           />
+          <div className="rounded-xl border border-border bg-card p-4 shadow-xs">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h3 className="text-sm font-semibold">Database Maintenance</h3>
+                <p className="text-xs text-muted-foreground">
+                  Remove expired sessions, expired OTPs, and 90+ day old notifications, audit logs, and webhook events. Core bookings and payments are never deleted.
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={cleaningDb}
+                onClick={runDatabaseCleanup}
+              >
+                {cleaningDb ? "Cleaning..." : "Clean Expired Data"}
+              </Button>
+            </div>
+          </div>
         </TabsContent>
       ) : null}
     </Tabs>

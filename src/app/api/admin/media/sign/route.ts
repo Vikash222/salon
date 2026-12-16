@@ -10,10 +10,10 @@ const signSchema = z.object({
 
 export async function POST(request: NextRequest) {
   try {
-    await requireApiAdmin("cms:manage");
+    const admin = await requireApiAdmin("cms:manage");
     const body = await request.json().catch(() => ({}));
     const { folder } = signSchema.parse(body);
-    const signed = await createCloudinarySignedUpload(folder);
+    const signed = await createCloudinarySignedUpload(folder, admin.salonId);
     return NextResponse.json(signed);
   } catch (error) {
     return handleApiError(error);

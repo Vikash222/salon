@@ -8,10 +8,12 @@ import { SalonImage } from "@/components/shared/salon-image";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { formatDuration, formatPrice } from "@/lib/format";
+import type { GenderSegmentType } from "@/lib/gender";
 import { cn } from "@/lib/utils";
 
 export interface ServiceCardData {
   id: string;
+  segment?: GenderSegmentType;
   slug: string;
   name: string;
   shortDesc: string | null;
@@ -39,6 +41,13 @@ export function ServiceCard({
   const effectivePrice = service.discountPricePaise ?? service.pricePaise;
   const hasDiscount =
     service.discountPricePaise !== null && service.discountPricePaise < service.pricePaise;
+  const genderQuery = service.segment ? `gender=${service.segment.toLowerCase()}` : "";
+  const detailHref = genderQuery
+    ? `/services/${service.slug}?${genderQuery}`
+    : `/services/${service.slug}`;
+  const bookHref = genderQuery
+    ? `/book?${genderQuery}&service=${service.id}`
+    : `/book?service=${service.id}`;
 
   async function toggleFavorite(e: React.MouseEvent) {
     e.preventDefault();
@@ -68,7 +77,7 @@ export function ServiceCard({
 
   return (
     <article className="app-card group flex flex-col overflow-hidden transition-shadow hover:shadow-md">
-      <Link href={`/services/${service.slug}`} className="relative block aspect-[4/3] overflow-hidden bg-muted">
+      <Link href={detailHref} className="relative block aspect-[4/3] overflow-hidden bg-muted">
         <SalonImage
           src={service.imageUrl || "/images/salon/service-hair.png"}
           alt={service.name}
@@ -100,7 +109,7 @@ export function ServiceCard({
 
       <div className="flex flex-1 flex-col justify-between p-4">
         <div>
-          <Link href={`/services/${service.slug}`} className="group/title flex items-start justify-between gap-2">
+          <Link href={detailHref} className="group/title flex items-start justify-between gap-2">
             <h3 className="text-base font-semibold leading-snug tracking-tight group-hover/title:underline">
               {service.name}
             </h3>
@@ -129,7 +138,7 @@ export function ServiceCard({
           </div>
 
           <Button asChild size="sm" className="rounded-full px-4">
-            <Link href={`/book?service=${service.id}`}>Book</Link>
+            <Link href={bookHref}>Book</Link>
           </Button>
         </div>
       </div>

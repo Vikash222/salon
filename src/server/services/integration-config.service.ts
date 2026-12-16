@@ -3,8 +3,15 @@ import { Prisma } from "@/generated/prisma/client";
 import { getServerEnv } from "@/lib/env";
 import { prisma } from "@/server/db/prisma";
 import { decryptSecret, encryptSecret, maskSecret } from "@/server/security/crypto-vault";
+import { resolvePublicSalon } from "@/server/tenant/resolve-salon";
 
 const VAULT_KEY = "integrations_vault";
+
+async function resolveVaultSalonId(salonId?: string): Promise<string | null> {
+  if (salonId) return salonId;
+  const salon = await resolvePublicSalon();
+  return salon?.id ?? null;
+}
 
 interface StoredVaultPayload {
   razorpay?: {
@@ -25,6 +32,10 @@ interface StoredVaultPayload {
     apiKey?: string;
     apiSecretEnc?: string;
   };
+  google?: {
+    clientId?: string;
+    clientSecretEnc?: string;
+  };
 }
 
 function safeDecrypt(enc: string | undefined, secret: string): string {
@@ -36,15 +47,19 @@ function safeDecrypt(enc: string | undefined, secret: string): string {
   }
 }
 
-async function readStoredVault(): Promise<StoredVaultPayload> {
-  const row = await prisma.setting.findUnique({ where: { key: VAULT_KEY } });
+async function readStoredVault(salonId?: string): Promise<StoredVaultPayload> {
+  const targetSalonId = await resolveVaultSalonId(salonId);
+  if (!targetSalonId) return {};
+  const row = await prisma.setting.findUnique({
+    where: { salonId_key: { salonId: targetSalonId, key: VAULT_KEY } },
+  });
   if (!row || !row.value || typeof row.value !== "object") return {};
   return row.value as StoredVaultPayload;
 }
 
-export async function getEffectiveRazorpayConfig() {
+export async function getEffectiveRazorpayConfig(salonId?: string) {
   const env = getServerEnv();
-  const vault = await readStoredVault();
+  const vault = await readStoredVault(salonId);
   const keyId = vault.razorpay?.keyId || env.RAZORPAY_KEY_ID || "";
   const keySecret =
     safeDecrypt(vault.razorpay?.keySecretEnc, env.AUTH_SECRET) || env.RAZORPAY_KEY_SECRET || "";
@@ -62,9 +77,9 @@ export async function getEffectiveRazorpayConfig() {
   };
 }
 
-export async function getEffectiveSmtpConfig() {
+export async function getEffectiveSmtpConfig(salonId?: string) {
   const env = getServerEnv();
-  const vault = await readStoredVault();
+  const vault = await readStoredVault(salonId);
   return {
     host: vault.smtp?.host || env.SMTP_HOST || "",
     port: vault.smtp?.port || env.SMTP_PORT || 587,
@@ -74,9 +89,9 @@ export async function getEffectiveSmtpConfig() {
   };
 }
 
-export async function getEffectiveCloudinaryConfig() {
+export async function getEffectiveCloudinaryConfig(salonId?: string) {
   const env = getServerEnv();
-  const vault = await readStoredVault();
+  const vault = await readStoredVault(salonId);
   const cloudName = vault.cloudinary?.cloudName || env.CLOUDINARY_CLOUD_NAME || "";
   const apiKey = vault.cloudinary?.apiKey || env.CLOUDINARY_API_KEY || "";
   const apiSecret =
@@ -89,11 +104,25 @@ export async function getEffectiveCloudinaryConfig() {
   };
 }
 
-export async function getMaskedIntegrationSettings() {
-  const [rzp, smtp, cloud] = await Promise.all([
-    getEffectiveRazorpayConfig(),
-    getEffectiveSmtpConfig(),
-    getEffectiveCloudinaryConfig(),
+export async function getEffectiveGoogleOAuthConfig(salonId?: string) {
+  const env = getServerEnv();
+  const vault = await readStoredVault(salonId);
+  const clientId = vault.google?.clientId || env.GOOGLE_CLIENT_ID || "";
+  const clientSecret =
+    safeDecrypt(vault.google?.clientSecretEnc, env.AUTH_SECRET) || env.GOOGLE_CLIENT_SECRET || "";
+  return {
+    clientId,
+    clientSecret,
+    isConfigured: Boolean(clientId && clientSecret),
+  };
+}
+
+export async function getMaskedIntegrationSettings(salonId?: string) {
+  const [rzp, smtp, cloud, google] = await Promise.all([
+    getEffectiveRazorpayConfig(salonId),
+    getEffectiveSmtpConfig(salonId),
+    getEffectiveCloudinaryConfig(salonId),
+    getEffectiveGoogleOAuthConfig(salonId),
   ]);
 
   return {
@@ -119,31 +148,43 @@ export async function getMaskedIntegrationSettings() {
       hasApiSecret: Boolean(cloud.apiSecret),
       apiSecretMasked: cloud.apiSecret ? maskSecret(cloud.apiSecret) : "",
     },
+    google: {
+      clientId: google.clientId,
+      hasClientSecret: Boolean(google.clientSecret),
+      clientSecretMasked: google.clientSecret ? maskSecret(google.clientSecret) : "",
+    },
   };
 }
 
-export async function saveIntegrationSettings(input: {
-  razorpay?: {
-    enabled: boolean;
-    keyId?: string;
-    keySecret?: string;
-    webhookSecret?: string;
-  };
-  smtp?: {
-    host?: string;
-    port?: number;
-    user?: string;
-    pass?: string;
-    from?: string;
-  };
-  cloudinary?: {
-    cloudName?: string;
-    apiKey?: string;
-    apiSecret?: string;
-  };
-}) {
+export async function saveIntegrationSettings(
+  input: {
+    razorpay?: {
+      enabled: boolean;
+      keyId?: string;
+      keySecret?: string;
+      webhookSecret?: string;
+    };
+    smtp?: {
+      host?: string;
+      port?: number;
+      user?: string;
+      pass?: string;
+      from?: string;
+    };
+    cloudinary?: {
+      cloudName?: string;
+      apiKey?: string;
+      apiSecret?: string;
+    };
+    google?: {
+      clientId?: string;
+      clientSecret?: string;
+    };
+  },
+  salonId: string,
+) {
   const env = getServerEnv();
-  const existing = await readStoredVault();
+  const existing = await readStoredVault(salonId);
 
   const nextVault: StoredVaultPayload = {
     razorpay: {
@@ -178,13 +219,22 @@ export async function saveIntegrationSettings(input: {
         ? encryptSecret(input.cloudinary.apiSecret.trim(), env.AUTH_SECRET)
         : existing.cloudinary?.apiSecretEnc,
     },
+    google: {
+      clientId:
+        input.google?.clientId !== undefined
+          ? input.google.clientId.trim()
+          : existing.google?.clientId,
+      clientSecretEnc: input.google?.clientSecret?.trim()
+        ? encryptSecret(input.google.clientSecret.trim(), env.AUTH_SECRET)
+        : existing.google?.clientSecretEnc,
+    },
   };
 
   await prisma.setting.upsert({
-    where: { key: VAULT_KEY },
+    where: { salonId_key: { salonId, key: VAULT_KEY } },
     update: { value: nextVault as Prisma.InputJsonValue },
-    create: { key: VAULT_KEY, value: nextVault as Prisma.InputJsonValue },
+    create: { salonId, key: VAULT_KEY, value: nextVault as Prisma.InputJsonValue },
   });
 
-  return getMaskedIntegrationSettings();
+  return getMaskedIntegrationSettings(salonId);
 }

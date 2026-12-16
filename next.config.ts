@@ -2,6 +2,7 @@ import { withSerwist } from "@serwist/turbopack";
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  allowedDevOrigins: ["10.117.252.193", "localhost", "127.0.0.1"],
   cacheComponents: true,
   partialPrefetching: true,
   images: {

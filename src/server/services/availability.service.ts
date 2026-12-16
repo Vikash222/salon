@@ -1,7 +1,13 @@
 import "server-only";
 import { AppointmentStatus } from "@/generated/prisma/client";
 import { NotFoundError, ValidationError } from "@/lib/errors";
+import {
+  getAllowedSegments,
+  type GenderSegmentType,
+  type SalonBusinessTypeValue,
+} from "@/lib/gender";
 import { prisma } from "@/server/db/prisma";
+import { resolveSalonForRequest } from "@/server/tenant/resolve-salon";
 import {
   computeAvailableSlots,
   getDayOfWeekInZone,
@@ -27,6 +33,8 @@ export async function expireStalePendingAppointments(salonId: string) {
 }
 
 export async function getSalonAvailability(params: {
+  salonId?: string;
+  segment?: GenderSegmentType;
   serviceIds: string[];
   dateStr: string;
   staffId?: string;
@@ -34,11 +42,12 @@ export async function getSalonAvailability(params: {
 }): Promise<{
   date: string;
   timeZone: string;
+  segment: GenderSegmentType;
   totalDurationMin: number;
   bufferAfterMin: number;
   slots: ComputedSlot[];
 }> {
-  const salon = await prisma.salon.findUnique({ where: { slug: "main" } });
+  const salon = await resolveSalonForRequest(params.salonId ? { salonId: params.salonId } : undefined);
   if (!salon) throw new NotFoundError("Salon");
 
   await expireStalePendingAppointments(salon.id);
@@ -48,11 +57,36 @@ export async function getSalonAvailability(params: {
       id: { in: params.serviceIds },
       salonId: salon.id,
       isActive: true,
+      category: { isActive: true },
     },
+    include: { category: true },
   });
 
   if (services.length !== params.serviceIds.length || services.length === 0) {
     throw new ValidationError("One or more selected services are unavailable");
+  }
+
+  const segments = new Set(services.map((s) => s.segment));
+  if (segments.size !== 1) {
+    throw new ValidationError("Men's and Women's services cannot be combined in one booking");
+  }
+  const bookingSegment = services[0].segment as GenderSegmentType;
+
+  if (params.segment && params.segment !== bookingSegment) {
+    throw new ValidationError("Selected services do not match the active Men/Women category");
+  }
+
+  // Enforce active Business Type & Gender Visibility for new booking availability checks
+  if (!params.excludeAppointmentId) {
+    const allowedSegments = getAllowedSegments(
+      salon.businessType as SalonBusinessTypeValue,
+      salon.genderExperiences,
+    );
+    if (!allowedSegments.includes(bookingSegment)) {
+      throw new ValidationError(
+        `${bookingSegment === "MEN" ? "Men's" : "Women's"} bookings are currently unavailable for this salon`,
+      );
+    }
   }
 
   const totalDurationMin = services.reduce((sum, s) => sum + s.durationMin, 0);
@@ -69,6 +103,7 @@ export async function getSalonAvailability(params: {
   const staffRows = await prisma.staff.findMany({
     where: {
       salonId: salon.id,
+      segment: bookingSegment,
       isActive: true,
       ...(params.staffId ? { id: params.staffId } : {}),
       // Staff must support every selected service
@@ -101,7 +136,7 @@ export async function getSalonAvailability(params: {
             ],
           },
           startAt: { lte: dayEndUtc },
-          bufferEndAt: { gte: dayStartUtc },
+          bufferEndAt: { gt: dayStartUtc },
         },
         select: { startAt: true, bufferEndAt: true },
       },
@@ -135,6 +170,7 @@ export async function getSalonAvailability(params: {
   return {
     date: params.dateStr,
     timeZone: salon.timezone,
+    segment: bookingSegment,
     totalDurationMin,
     bufferAfterMin,
     slots,

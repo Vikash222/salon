@@ -9,10 +9,10 @@ import { recordAuditLog } from "@/server/services/audit.service";
 
 export async function GET() {
   try {
-    await requireApiAdmin("settings:manage");
+    const admin = await requireApiAdmin("settings:manage");
     const [salon, settings] = await Promise.all([
-      prisma.salon.findUnique({ where: { slug: "main" } }),
-      prisma.setting.findMany(),
+      prisma.salon.findUnique({ where: { id: admin.salonId } }),
+      prisma.setting.findMany({ where: { salonId: admin.salonId } }),
     ]);
     return NextResponse.json({
       salon,
@@ -28,7 +28,7 @@ export async function PUT(request: NextRequest) {
     const admin = await requireApiAdmin("settings:manage");
     const input = salonSettingsUpdateSchema.parse(await request.json());
 
-    const existing = await prisma.salon.findUnique({ where: { slug: "main" } });
+    const existing = await prisma.salon.findUnique({ where: { id: admin.salonId } });
     if (!existing) throw new NotFoundError("Salon");
 
     const { socialLinks, ...salonData } = input;
@@ -48,14 +48,14 @@ export async function PUT(request: NextRequest) {
 
     if (socialLinks) {
       await prisma.setting.upsert({
-        where: { key: "social_links" },
+        where: { salonId_key: { salonId: admin.salonId, key: "social_links" } },
         update: { value: socialLinks as Prisma.InputJsonValue },
-        create: { key: "social_links", value: socialLinks as Prisma.InputJsonValue },
+        create: { salonId: admin.salonId, key: "social_links", value: socialLinks as Prisma.InputJsonValue },
       });
     }
 
     await prisma.setting.upsert({
-      where: { key: "theme" },
+      where: { salonId_key: { salonId: admin.salonId, key: "theme" } },
       update: {
         value: {
           primaryColor: input.primaryColor,
@@ -63,6 +63,7 @@ export async function PUT(request: NextRequest) {
         } as Prisma.InputJsonValue,
       },
       create: {
+        salonId: admin.salonId,
         key: "theme",
         value: {
           primaryColor: input.primaryColor,
@@ -72,6 +73,7 @@ export async function PUT(request: NextRequest) {
     });
 
     await recordAuditLog({
+      salonId: admin.salonId,
       actorUserId: admin.id,
       action: "settings.updated",
       entityType: "salon",

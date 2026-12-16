@@ -4,12 +4,13 @@ import { handleApiError, NotFoundError } from "@/lib/errors";
 import { reviewCreateSchema } from "@/lib/validations/booking";
 import { requireApiAuth } from "@/server/auth/guards";
 import { prisma } from "@/server/db/prisma";
+import { resolveSalonForRequest } from "@/server/tenant/resolve-salon";
 
 export async function POST(request: NextRequest) {
   try {
     const user = await requireApiAuth();
     const input = reviewCreateSchema.parse(await request.json());
-    const salon = await prisma.salon.findUnique({ where: { slug: "main" } });
+    const salon = await resolveSalonForRequest();
     if (!salon) throw new NotFoundError("Salon");
 
     let isVerified = false;
@@ -21,7 +22,7 @@ export async function POST(request: NextRequest) {
         where: { id: input.appointmentId },
         include: { services: true },
       });
-      if (appt && appt.customerId === user.id && appt.status === AppointmentStatus.COMPLETED) {
+      if (appt && appt.customerId === user.id && appt.salonId === salon.id && appt.status === AppointmentStatus.COMPLETED) {
         isVerified = true;
         serviceId = serviceId ?? appt.services[0]?.serviceId ?? null;
         staffId = staffId ?? appt.staffId;

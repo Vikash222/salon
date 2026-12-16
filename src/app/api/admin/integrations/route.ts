@@ -37,12 +37,18 @@ const integrationsUpdateSchema = z.object({
       apiSecret: z.string().trim().optional(),
     })
     .optional(),
+  google: z
+    .object({
+      clientId: z.string().trim().optional(),
+      clientSecret: z.string().trim().optional(),
+    })
+    .optional(),
 });
 
 export async function GET() {
   try {
-    await requireApiAdmin("settings:manage");
-    const masked = await getMaskedIntegrationSettings();
+    const admin = await requireApiAdmin("settings:manage");
+    const masked = await getMaskedIntegrationSettings(admin.salonId);
     return NextResponse.json(masked);
   } catch (error) {
     return handleApiError(error);
@@ -55,9 +61,10 @@ export async function PUT(request: NextRequest) {
     const admin = await requireApiAdmin("settings:manage");
     const input = integrationsUpdateSchema.parse(await request.json());
 
-    const masked = await saveIntegrationSettings(input);
+    const masked = await saveIntegrationSettings(input, admin.salonId);
 
     await recordAuditLog({
+      salonId: admin.salonId,
       actorUserId: admin.id,
       action: "settings.integration_secrets_updated",
       entityType: "setting",
@@ -84,11 +91,12 @@ const testActionSchema = z.discriminatedUnion("action", [
 export async function POST(request: NextRequest) {
   try {
     assertSameOrigin(request);
-    await requireApiAdmin("settings:manage");
+    const admin = await requireApiAdmin("settings:manage");
     const input = testActionSchema.parse(await request.json());
 
     if (input.action === "test_email") {
       const res = await sendEmailNotification({
+        salonId: admin.salonId,
         to: input.to,
         subject: "Atelier Luxe Salon — SMTP Test",
         text: "Your SMTP email integration is working properly.",
@@ -102,7 +110,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: true, message: `Test email dispatched to ${input.to}` });
     }
 
-    const { client } = await getRazorpayClient();
+    const { client } = await getRazorpayClient(admin.salonId);
     await client.orders.all({ count: 1 });
     return NextResponse.json({ ok: true, message: "Razorpay credentials verified successfully" });
   } catch (error) {

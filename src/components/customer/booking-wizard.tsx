@@ -22,6 +22,10 @@ import { useEffect, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
+import {
+  GenderSegmentPills,
+  persistGenderPreference,
+} from "@/components/customer/gender-switcher";
 import { SalonImage } from "@/components/shared/salon-image";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -32,6 +36,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { formatDuration, formatPrice } from "@/lib/format";
+import type { GenderSegmentType } from "@/lib/gender";
 import { cn } from "@/lib/utils";
 
 declare global {
@@ -45,6 +50,7 @@ declare global {
 
 export interface WizardService {
   id: string;
+  segment: GenderSegmentType;
   name: string;
   shortDesc: string | null;
   durationMin: number;
@@ -57,6 +63,7 @@ export interface WizardService {
 
 export interface WizardStaff {
   id: string;
+  segment: GenderSegmentType;
   name: string;
   title: string;
   specialty: string | null;
@@ -128,16 +135,22 @@ function loadRazorpayScript(): Promise<boolean> {
 }
 
 export function BookingWizard({
+  allowedSegments,
+  initialSegment,
   services,
   staff,
+  coupons = [],
   salon,
   initialServiceId,
   initialStaffId,
   initialUser,
   razorpayConfigured,
 }: {
+  allowedSegments: GenderSegmentType[];
+  initialSegment: GenderSegmentType;
   services: WizardService[];
   staff: WizardStaff[];
+  coupons?: Array<{ code: string; title: string; segment: GenderSegmentType }>;
   salon: WizardSalonConfig;
   initialServiceId?: string;
   initialStaffId?: string;
@@ -145,6 +158,7 @@ export function BookingWizard({
   razorpayConfigured: boolean;
 }) {
   const router = useRouter();
+  const [activeSegment, setActiveSegment] = useState<GenderSegmentType>(initialSegment);
   const [step, setStep] = useState(initialServiceId ? 2 : 1);
   const [selectedServiceIds, setSelectedServiceIds] = useState<string[]>(
     initialServiceId ? [initialServiceId] : [],
@@ -177,17 +191,45 @@ export function BookingWizard({
     },
   });
 
+  const segmentServices = useMemo(
+    () => services.filter((s) => s.segment === activeSegment),
+    [services, activeSegment],
+  );
+
+  const segmentStaff = useMemo(
+    () => staff.filter((m) => m.segment === activeSegment),
+    [staff, activeSegment],
+  );
+
+  const segmentCoupons = useMemo(
+    () => coupons.filter((c) => c.segment === activeSegment),
+    [coupons, activeSegment],
+  );
+
   const selectedServices = useMemo(
-    () => services.filter((s) => selectedServiceIds.includes(s.id)),
-    [services, selectedServiceIds],
+    () => segmentServices.filter((s) => selectedServiceIds.includes(s.id)),
+    [segmentServices, selectedServiceIds],
   );
 
   const qualifiedStaff = useMemo(() => {
-    if (selectedServiceIds.length === 0) return staff;
-    return staff.filter((member) =>
+    if (selectedServiceIds.length === 0) return segmentStaff;
+    return segmentStaff.filter((member) =>
       selectedServiceIds.every((svcId) => member.serviceIds.includes(svcId)),
     );
-  }, [staff, selectedServiceIds]);
+  }, [segmentStaff, selectedServiceIds]);
+
+  function handleSegmentSwitch(nextSegment: GenderSegmentType) {
+    if (nextSegment === activeSegment) return;
+    setActiveSegment(nextSegment);
+    persistGenderPreference(nextSegment);
+    // Strict category isolation: reset chosen services, staff, slot, and coupon on switch
+    setSelectedServiceIds([]);
+    setSelectedStaffId("any");
+    setSelectedSlot(null);
+    setSlots([]);
+    setAppliedCoupon(null);
+    setCouponInput("");
+  }
 
   const totalDurationMin = selectedServices.reduce((s, item) => s + item.durationMin, 0);
   const subtotalPaise = selectedServices.reduce(
@@ -203,7 +245,7 @@ export function BookingWizard({
         ? Math.max(100, Math.round((totalPaise * salon.advancePaymentPercent) / 100))
         : 0;
 
-  const currentSlotKey = `${selectedServiceIds.join(",")}:${selectedDate}:${selectedStaffId}`;
+  const currentSlotKey = `${activeSegment}:${selectedServiceIds.join(",")}:${selectedDate}:${selectedStaffId}`;
   const loadingSlots = step === 4 && loadedSlotKey !== currentSlotKey;
 
   const dateStrip = useMemo(() => {
@@ -233,6 +275,7 @@ export function BookingWizard({
     const qs = new URLSearchParams({
       serviceIds: selectedServiceIds.join(","),
       date: selectedDate,
+      segment: activeSegment,
       ...(selectedStaffId !== "any" ? { staffId: selectedStaffId } : {}),
     });
 
@@ -260,7 +303,7 @@ export function BookingWizard({
     return () => {
       active = false;
     };
-  }, [step, selectedServiceIds, selectedDate, selectedStaffId, currentSlotKey]);
+  }, [step, activeSegment, selectedServiceIds, selectedDate, selectedStaffId, currentSlotKey]);
 
   const toggleService = (id: string) => {
     setSelectedServiceIds((prev) =>
@@ -275,7 +318,11 @@ export function BookingWizard({
       const res = await fetch("/api/coupons/validate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code: couponInput.trim(), subtotalPaise }),
+        body: JSON.stringify({
+          code: couponInput.trim(),
+          subtotalPaise,
+          segment: activeSegment,
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -315,6 +362,7 @@ export function BookingWizard({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          segment: activeSegment,
           serviceIds: selectedServiceIds,
           staffId: selectedStaffId === "any" ? undefined : selectedStaffId,
           startAtIso: selectedSlot.startAtIso,
@@ -476,14 +524,23 @@ export function BookingWizard({
         >
           {step === 1 && (
             <section className="space-y-3">
-              <div>
-                <h1 className="text-xl font-semibold tracking-tight">Choose Treatments</h1>
-                <p className="text-xs text-muted-foreground">
-                  Select one or more services for your session.
-                </p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h1 className="text-xl font-semibold tracking-tight">
+                    Choose {activeSegment === "MEN" ? "Men's" : "Women's"} Treatments
+                  </h1>
+                  <p className="text-xs text-muted-foreground">
+                    Select one or more services for your session.
+                  </p>
+                </div>
+                <GenderSegmentPills
+                  allowedSegments={allowedSegments}
+                  activeSegment={activeSegment}
+                  onSelect={handleSegmentSwitch}
+                />
               </div>
               <div className="space-y-2.5">
-                {services.map((svc) => {
+                {segmentServices.map((svc) => {
                   const selected = selectedServiceIds.includes(svc.id);
                   const price = svc.discountPricePaise ?? svc.pricePaise;
                   return (
@@ -789,7 +846,23 @@ export function BookingWizard({
                 </div>
 
                 <div className="border-t border-border/70 pt-3">
-                  <Label htmlFor="coupon">Promo Code</Label>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Label htmlFor="coupon">Promo Code</Label>
+                    {segmentCoupons.length > 0 ? (
+                      <div className="flex flex-wrap gap-1.5">
+                        {segmentCoupons.slice(0, 2).map((c) => (
+                          <button
+                            key={c.code}
+                            type="button"
+                            onClick={() => setCouponInput(c.code)}
+                            className="rounded-full border border-border bg-muted/50 px-2.5 py-0.5 font-mono text-[10px] font-semibold hover:bg-secondary"
+                          >
+                            {c.code}
+                          </button>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
                   <div className="mt-1.5 flex gap-2">
                     <div className="relative flex-1">
                       <Tag className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
@@ -797,7 +870,7 @@ export function BookingWizard({
                         id="coupon"
                         value={couponInput}
                         onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
-                        placeholder="WELCOME15"
+                        placeholder={segmentCoupons[0]?.code ?? "PROMO15"}
                         className="pl-9 font-mono uppercase"
                       />
                     </div>

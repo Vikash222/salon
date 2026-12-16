@@ -3,8 +3,11 @@ import { requirePageAdmin } from "@/server/auth/guards";
 import { prisma } from "@/server/db/prisma";
 
 export default async function AdminMediaPage() {
-  await requirePageAdmin("cms:manage");
-  const media = await prisma.media.findMany({ orderBy: { createdAt: "desc" } });
+  const admin = await requirePageAdmin("cms:manage");
+  const media = await prisma.media.findMany({
+    where: { salonId: admin.salonId },
+    orderBy: { createdAt: "desc" },
+  });
 
   return (
     <div className="space-y-5">

@@ -10,6 +10,7 @@ import { prisma } from "@/server/db/prisma";
 import { deleteFromCloudinary, uploadBufferToCloudinary } from "@/server/integrations/cloudinary";
 import { assertSameOrigin } from "@/server/security/csrf";
 import { getEffectiveCloudinaryConfig } from "@/server/services/integration-config.service";
+import { assertSalonOwnership } from "@/server/tenant/resolve-salon";
 
 const ALLOWED_MIME: Record<string, string> = {
   "image/png": "png",
@@ -32,8 +33,11 @@ function isSafeImageUrl(url: string): boolean {
 
 export async function GET() {
   try {
-    await requireApiAdmin("cms:manage");
-    const media = await prisma.media.findMany({ orderBy: { createdAt: "desc" } });
+    const admin = await requireApiAdmin("cms:manage");
+    const media = await prisma.media.findMany({
+      where: { salonId: admin.salonId },
+      orderBy: { createdAt: "desc" },
+    });
     return NextResponse.json({ media });
   } catch (error) {
     return handleApiError(error);
@@ -80,14 +84,16 @@ export async function POST(request: NextRequest) {
       }
 
       const buffer = Buffer.from(await file.arrayBuffer());
-      const cloudCfg = await getEffectiveCloudinaryConfig();
+      const cloudCfg = await getEffectiveCloudinaryConfig(admin.salonId);
 
       if (cloudCfg.isConfigured) {
         const uploaded = await uploadBufferToCloudinary(buffer, {
           folder: folder || "salon",
+          salonId: admin.salonId,
         });
         const media = await prisma.media.create({
           data: {
+            salonId: admin.salonId,
             title,
             altText,
             folder: folder || "salon",
@@ -113,6 +119,7 @@ export async function POST(request: NextRequest) {
 
       const media = await prisma.media.create({
         data: {
+          salonId: admin.salonId,
           title,
           altText,
           folder: folder || "salon",
@@ -130,6 +137,7 @@ export async function POST(request: NextRequest) {
     const input = registerSchema.parse(await request.json());
     const media = await prisma.media.create({
       data: {
+        salonId: admin.salonId,
         title: input.title,
         altText: input.altText ?? null,
         folder: input.folder,
@@ -151,13 +159,14 @@ export async function POST(request: NextRequest) {
 export async function DELETE(request: NextRequest) {
   try {
     assertSameOrigin(request);
-    await requireApiAdmin("cms:manage");
+    const admin = await requireApiAdmin("cms:manage");
     const { id } = z.object({ id: z.string().min(1) }).parse(await request.json());
     const item = await prisma.media.findUnique({ where: { id } });
     if (!item) return NextResponse.json({ ok: true });
+    assertSalonOwnership(item.salonId, admin.salonId, "Media asset");
 
     if (item.provider === MediaProvider.CLOUDINARY && item.publicId) {
-      await deleteFromCloudinary(item.publicId).catch(() => undefined);
+      await deleteFromCloudinary(item.publicId, admin.salonId).catch(() => undefined);
     }
     await prisma.media.delete({ where: { id } });
     return NextResponse.json({ ok: true });

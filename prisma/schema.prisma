@@ -99,6 +99,17 @@ enum MediaProvider {
   LOCAL
 }
 
+enum SalonBusinessType {
+  MEN_ONLY
+  WOMEN_ONLY
+  UNISEX
+}
+
+enum GenderSegment {
+  MEN
+  WOMEN
+}
+
 model User {
   id              String       @id @default(cuid())
   email           String?      @unique
@@ -186,15 +197,18 @@ model RolePermission {
 
 model AdminUser {
   id        String   @id @default(cuid())
+  salonId   String   @map("salon_id")
   userId    String   @unique @map("user_id")
   roleId    String   @map("role_id")
   title     String   @default("Salon Administrator")
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-  role Role @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  salon Salon @relation(fields: [salonId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role  Role  @relation(fields: [roleId], references: [id], onDelete: Restrict)
 
+  @@index([salonId])
   @@index([roleId])
   @@map("admin_users")
 }
@@ -247,96 +261,139 @@ model PushSubscription {
 }
 
 model Salon {
-  id                    String   @id @default(cuid())
-  slug                  String   @unique @default("main")
+  id                    String            @id @default(cuid())
+  slug                  String            @unique @default("main")
+  customDomain          String?           @unique @map("custom_domain")
+  businessType          SalonBusinessType @default(UNISEX) @map("business_type")
+  isActive              Boolean           @default(true) @map("is_active")
   name                  String
   tagline               String?
   description           String?
   email                 String
   phone                 String
   whatsapp              String?
-  addressLine1          String   @map("address_line_1")
-  addressLine2          String?  @map("address_line_2")
+  addressLine1          String            @map("address_line_1")
+  addressLine2          String?           @map("address_line_2")
   city                  String
   state                 String
-  postalCode            String   @map("postal_code")
-  country               String   @default("India")
-  googleMapsUrl         String?  @map("google_maps_url")
+  postalCode            String            @map("postal_code")
+  country               String            @default("India")
+  googleMapsUrl         String?           @map("google_maps_url")
   latitude              Float?
   longitude             Float?
-  timezone              String   @default("Asia/Kolkata")
-  currency              String   @default("INR")
-  slotIntervalMin       Int      @default(15) @map("slot_interval_min")
-  bookingBufferMin      Int      @default(10) @map("booking_buffer_min")
-  advanceBookingDays    Int      @default(30) @map("advance_booking_days")
-  minCancelHours        Int      @default(4) @map("min_cancel_hours")
-  allowAdvancePayment   Boolean  @default(true) @map("allow_advance_payment")
-  advancePaymentPercent Int      @default(30) @map("advance_payment_percent")
-  allowPayAtSalon       Boolean  @default(true) @map("allow_pay_at_salon")
-  businessHours         Json     @map("business_hours")
-  logoUrl               String?  @map("logo_url")
-  primaryColor          String   @default("#1C1917") @map("primary_color")
-  accentColor           String   @default("#B45309") @map("accent_color")
-  createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt             DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  timezone              String            @default("Asia/Kolkata")
+  currency              String            @default("INR")
+  slotIntervalMin       Int               @default(15) @map("slot_interval_min")
+  bookingBufferMin      Int               @default(10) @map("booking_buffer_min")
+  advanceBookingDays    Int               @default(30) @map("advance_booking_days")
+  minCancelHours        Int               @default(4) @map("min_cancel_hours")
+  allowAdvancePayment   Boolean           @default(true) @map("allow_advance_payment")
+  advancePaymentPercent Int               @default(30) @map("advance_payment_percent")
+  allowPayAtSalon       Boolean           @default(true) @map("allow_pay_at_salon")
+  businessHours         Json              @map("business_hours")
+  logoUrl               String?           @map("logo_url")
+  primaryColor          String            @default("#1C1917") @map("primary_color")
+  accentColor           String            @default("#B45309") @map("accent_color")
+  createdAt             DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  categories   ServiceCategory[]
-  services     Service[]
-  staff        Staff[]
-  appointments Appointment[]
-  coupons      Coupon[]
-  reviews      Review[]
+  adminUsers        AdminUser[]
+  genderExperiences GenderExperience[]
+  categories        ServiceCategory[]
+  services          Service[]
+  staff             Staff[]
+  appointments      Appointment[]
+  coupons           Coupon[]
+  reviews           Review[]
+  notifications     Notification[]
+  cmsPages          CmsPage[]
+  cmsSections       CmsSection[]
+  media             Media[]
+  settings          Setting[]
+  auditLogs         AuditLog[]
 
   @@map("salons")
 }
 
-model ServiceCategory {
-  id          String   @id @default(cuid())
-  salonId     String   @map("salon_id")
-  name        String
-  slug        String   @unique
+model GenderExperience {
+  id          String        @id @default(cuid())
+  salonId     String        @map("salon_id")
+  segment     GenderSegment
+  title       String
+  subtitle    String
   description String?
-  imageUrl    String?  @map("image_url")
-  sortOrder   Int      @default(0) @map("sort_order")
-  isActive    Boolean  @default(true) @map("is_active")
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  imageUrl    String?       @map("image_url")
+  isEnabled   Boolean       @default(true) @map("is_enabled")
+  sortOrder   Int           @default(0) @map("sort_order")
+  updatedAt   DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  salon    Salon     @relation(fields: [salonId], references: [id], onDelete: Cascade)
-  services Service[]
+  salon        Salon             @relation(fields: [salonId], references: [id], onDelete: Cascade)
+  categories   ServiceCategory[]
+  services     Service[]
+  staff        Staff[]
+  coupons      Coupon[]
+  appointments Appointment[]
+  cmsSections  CmsSection[]
 
-  @@index([salonId, isActive, sortOrder])
+  @@unique([salonId, segment])
+  @@index([salonId, isEnabled, sortOrder])
+  @@map("gender_experiences")
+}
+
+model ServiceCategory {
+  id          String        @id @default(cuid())
+  salonId     String        @map("salon_id")
+  segment     GenderSegment @default(WOMEN)
+  name        String
+  slug        String
+  description String?
+  imageUrl    String?       @map("image_url")
+  sortOrder   Int           @default(0) @map("sort_order")
+  isActive    Boolean       @default(true) @map("is_active")
+  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  salon            Salon            @relation(fields: [salonId], references: [id], onDelete: Cascade)
+  genderExperience GenderExperience @relation(fields: [salonId, segment], references: [salonId, segment], onDelete: NoAction, onUpdate: Cascade)
+  services         Service[]
+
+  @@unique([salonId, slug])
+  @@index([salonId, segment, isActive, sortOrder])
   @@map("service_categories")
 }
 
 model Service {
-  id                 String   @id @default(cuid())
-  salonId            String   @map("salon_id")
-  categoryId         String   @map("category_id")
+  id                 String        @id @default(cuid())
+  salonId            String        @map("salon_id")
+  categoryId         String        @map("category_id")
+  segment            GenderSegment @default(WOMEN)
   name               String
-  slug               String   @unique
-  shortDesc          String?  @map("short_desc")
+  slug               String
+  shortDesc          String?       @map("short_desc")
   description        String
-  durationMin        Int      @map("duration_min")
-  bufferAfterMin     Int      @default(0) @map("buffer_after_min")
-  pricePaise         Int      @map("price_paise")
-  discountPricePaise Int?     @map("discount_price_paise")
-  imageUrl           String?  @map("image_url")
-  isFeatured         Boolean  @default(false) @map("is_featured")
-  isPopular          Boolean  @default(false) @map("is_popular")
-  isActive           Boolean  @default(true) @map("is_active")
-  sortOrder          Int      @default(0) @map("sort_order")
-  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  durationMin        Int           @map("duration_min")
+  bufferAfterMin     Int           @default(0) @map("buffer_after_min")
+  pricePaise         Int           @map("price_paise")
+  discountPricePaise Int?          @map("discount_price_paise")
+  imageUrl           String?       @map("image_url")
+  isFeatured         Boolean       @default(false) @map("is_featured")
+  isPopular          Boolean       @default(false) @map("is_popular")
+  isActive           Boolean       @default(true) @map("is_active")
+  sortOrder          Int           @default(0) @map("sort_order")
+  createdAt          DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   salon               Salon                @relation(fields: [salonId], references: [id], onDelete: Cascade)
+  genderExperience    GenderExperience     @relation(fields: [salonId, segment], references: [salonId, segment], onDelete: NoAction, onUpdate: Cascade)
   category            ServiceCategory      @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   staffServices       StaffService[]
   appointmentServices AppointmentService[]
   favoritedBy         FavoriteService[]
   reviews             Review[]
 
+  @@unique([salonId, slug])
   @@index([salonId, categoryId, isActive])
+  @@index([salonId, segment, categoryId, isActive])
   @@index([isFeatured, isPopular, isActive])
   @@map("services")
 }
@@ -354,35 +411,38 @@ model FavoriteService {
 }
 
 model Staff {
-  id              String   @id @default(cuid())
-  salonId         String   @map("salon_id")
-  userId          String?  @unique @map("user_id")
+  id              String        @id @default(cuid())
+  salonId         String        @map("salon_id")
+  userId          String?       @unique @map("user_id")
+  segment         GenderSegment @default(WOMEN)
   name            String
-  slug            String   @unique
+  slug            String
   title           String
   bio             String?
   specialty       String?
-  avatarUrl       String?  @map("avatar_url")
+  avatarUrl       String?       @map("avatar_url")
   phone           String?
   email           String?
-  experienceYears Int      @default(1) @map("experience_years")
-  rating          Float    @default(5.0)
-  isActive        Boolean  @default(true) @map("is_active")
-  sortOrder       Int      @default(0) @map("sort_order")
-  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  experienceYears Int           @default(1) @map("experience_years")
+  rating          Float         @default(5.0)
+  isActive        Boolean       @default(true) @map("is_active")
+  sortOrder       Int           @default(0) @map("sort_order")
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  salon          Salon             @relation(fields: [salonId], references: [id], onDelete: Cascade)
-  user           User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
-  services       StaffService[]
-  schedules      StaffSchedule[]
-  breaks         StaffBreak[]
-  leaves         StaffLeave[]
-  appointments   Appointment[]
-  preferredBy    CustomerProfile[]
-  reviews        Review[]
+  salon            Salon             @relation(fields: [salonId], references: [id], onDelete: Cascade)
+  genderExperience GenderExperience  @relation(fields: [salonId, segment], references: [salonId, segment], onDelete: NoAction, onUpdate: Cascade)
+  user             User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
+  services         StaffService[]
+  schedules        StaffSchedule[]
+  breaks           StaffBreak[]
+  leaves           StaffLeave[]
+  appointments     Appointment[]
+  preferredBy      CustomerProfile[]
+  reviews          Review[]
 
-  @@index([salonId, isActive, sortOrder])
+  @@unique([salonId, slug])
+  @@index([salonId, segment, isActive, sortOrder])
   @@map("staff")
 }
 
@@ -444,8 +504,9 @@ model StaffLeave {
 
 model Appointment {
   id                 String            @id @default(cuid())
-  bookingCode        String            @unique @map("booking_code")
+  bookingCode        String            @map("booking_code")
   salonId            String            @map("salon_id")
+  segment            GenderSegment     @default(WOMEN)
   customerId         String            @map("customer_id")
   staffId            String            @map("staff_id")
   couponId           String?           @map("coupon_id")
@@ -471,19 +532,22 @@ model Appointment {
   createdAt          DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt          DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  salon         Salon                @relation(fields: [salonId], references: [id], onDelete: Cascade)
-  customer      User                 @relation(fields: [customerId], references: [id], onDelete: Restrict)
-  staff         Staff                @relation(fields: [staffId], references: [id], onDelete: Restrict)
-  coupon        Coupon?              @relation(fields: [couponId], references: [id], onDelete: SetNull)
-  services      AppointmentService[]
-  payments      Payment[]
-  refunds       Refund[]
-  review        Review?
-  notifications Notification[]
+  salon            Salon                @relation(fields: [salonId], references: [id], onDelete: Cascade)
+  genderExperience GenderExperience     @relation(fields: [salonId, segment], references: [salonId, segment], onDelete: NoAction, onUpdate: Cascade)
+  customer         User                 @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  staff            Staff                @relation(fields: [staffId], references: [id], onDelete: Restrict)
+  coupon           Coupon?              @relation(fields: [couponId], references: [id], onDelete: SetNull)
+  services         AppointmentService[]
+  payments         Payment[]
+  refunds          Refund[]
+  review           Review?
+  notifications    Notification[]
 
+  @@unique([salonId, bookingCode])
   @@index([staffId, startAt, bufferEndAt])
   @@index([customerId, startAt])
   @@index([salonId, status, startAt])
+  @@index([salonId, segment, status, startAt])
   @@map("appointments")
 }
 
@@ -562,27 +626,30 @@ model Refund {
 }
 
 model Coupon {
-  id               String       @id @default(cuid())
-  salonId          String       @map("salon_id")
-  code             String       @unique
+  id               String        @id @default(cuid())
+  salonId          String        @map("salon_id")
+  segment          GenderSegment @default(WOMEN)
+  code             String
   title            String
   description      String?
-  discountType     DiscountType @map("discount_type")
-  discountValue    Int          @map("discount_value")
-  minOrderPaise    Int          @default(0) @map("min_order_paise")
-  maxDiscountPaise Int?         @map("max_discount_paise")
-  usageLimit       Int?         @map("usage_limit")
-  usedCount        Int          @default(0) @map("used_count")
-  startsAt         DateTime?    @map("starts_at") @db.Timestamptz(6)
-  endsAt           DateTime?    @map("ends_at") @db.Timestamptz(6)
-  isActive         Boolean      @default(true) @map("is_active")
-  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt        DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+  discountType     DiscountType  @map("discount_type")
+  discountValue    Int           @map("discount_value")
+  minOrderPaise    Int           @default(0) @map("min_order_paise")
+  maxDiscountPaise Int?          @map("max_discount_paise")
+  usageLimit       Int?          @map("usage_limit")
+  usedCount        Int           @default(0) @map("used_count")
+  startsAt         DateTime?     @map("starts_at") @db.Timestamptz(6)
+  endsAt           DateTime?     @map("ends_at") @db.Timestamptz(6)
+  isActive         Boolean       @default(true) @map("is_active")
+  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  salon        Salon         @relation(fields: [salonId], references: [id], onDelete: Cascade)
-  appointments Appointment[]
+  salon            Salon            @relation(fields: [salonId], references: [id], onDelete: Cascade)
+  genderExperience GenderExperience @relation(fields: [salonId, segment], references: [salonId, segment], onDelete: NoAction, onUpdate: Cascade)
+  appointments     Appointment[]
 
-  @@index([salonId, isActive])
+  @@unique([salonId, code])
+  @@index([salonId, segment, isActive])
   @@map("coupons")
 }
 
@@ -612,6 +679,7 @@ model Review {
 
 model Notification {
   id            String              @id @default(cuid())
+  salonId       String?             @map("salon_id")
   userId        String?             @map("user_id")
   appointmentId String?             @map("appointment_id")
   channel       NotificationChannel
@@ -625,9 +693,11 @@ model Notification {
   sentAt        DateTime?           @map("sent_at") @db.Timestamptz(6)
   createdAt     DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
 
+  salon       Salon?       @relation(fields: [salonId], references: [id], onDelete: Cascade)
   user        User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
   appointment Appointment? @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
 
+  @@index([salonId, createdAt])
   @@index([userId, readAt, createdAt])
   @@index([appointmentId])
   @@map("notifications")
@@ -635,7 +705,8 @@ model Notification {
 
 model CmsPage {
   id             String   @id @default(cuid())
-  slug           String   @unique
+  salonId        String   @map("salon_id")
+  slug           String
   title          String
   seoTitle       String?  @map("seo_title")
   seoDescription String?  @map("seo_description")
@@ -643,40 +714,47 @@ model CmsPage {
   isPublished    Boolean  @default(true) @map("is_published")
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
+  salon    Salon        @relation(fields: [salonId], references: [id], onDelete: Cascade)
   sections CmsSection[]
 
+  @@unique([salonId, slug])
   @@map("cms_pages")
 }
 
 model CmsSection {
-  id        String   @id @default(cuid())
-  pageSlug  String   @map("page_slug")
+  id        String         @id @default(cuid())
+  salonId   String         @map("salon_id")
+  pageSlug  String         @map("page_slug")
+  segment   GenderSegment?
   key       String
   title     String?
   subtitle  String?
   badge     String?
-  ctaText   String?  @map("cta_text")
-  ctaHref   String?  @map("cta_href")
-  imageUrl  String?  @map("image_url")
+  ctaText   String?        @map("cta_text")
+  ctaHref   String?        @map("cta_href")
+  imageUrl  String?        @map("image_url")
   data      Json?
-  sortOrder Int      @default(0) @map("sort_order")
-  isActive  Boolean  @default(true) @map("is_active")
-  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  sortOrder Int            @default(0) @map("sort_order")
+  isActive  Boolean        @default(true) @map("is_active")
+  updatedAt DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  page CmsPage @relation(fields: [pageSlug], references: [slug], onDelete: Cascade)
+  salon            Salon             @relation(fields: [salonId], references: [id], onDelete: Cascade)
+  genderExperience GenderExperience? @relation(fields: [salonId, segment], references: [salonId, segment], onDelete: NoAction, onUpdate: Cascade)
+  page             CmsPage           @relation(fields: [salonId, pageSlug], references: [salonId, slug], onDelete: Cascade)
 
-  @@unique([pageSlug, key])
-  @@index([pageSlug, isActive, sortOrder])
+  @@unique([salonId, pageSlug, key])
+  @@index([salonId, pageSlug, segment, isActive, sortOrder])
   @@map("cms_sections")
 }
 
 model Media {
   id          String        @id @default(cuid())
+  salonId     String        @map("salon_id")
   title       String
   altText     String?       @map("alt_text")
   folder      String        @default("salon")
   url         String
-  publicId    String?       @unique @map("public_id")
+  publicId    String?       @map("public_id")
   provider    MediaProvider @default(LOCAL)
   mimeType    String?       @map("mime_type")
   width       Int?
@@ -685,23 +763,30 @@ model Media {
   createdById String?       @map("created_by_id")
   createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
 
+  salon     Salon @relation(fields: [salonId], references: [id], onDelete: Cascade)
   createdBy User? @relation(fields: [createdById], references: [id], onDelete: SetNull)
 
-  @@index([folder, createdAt])
+  @@unique([salonId, publicId])
+  @@index([salonId, folder, createdAt])
   @@map("media")
 }
 
 model Setting {
   id        String   @id @default(cuid())
-  key       String   @unique
+  salonId   String   @map("salon_id")
+  key       String
   value     Json
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
+  salon Salon @relation(fields: [salonId], references: [id], onDelete: Cascade)
+
+  @@unique([salonId, key])
   @@map("settings")
 }
 
 model AuditLog {
   id          String   @id @default(cuid())
+  salonId     String?  @map("salon_id")
   actorUserId String?  @map("actor_user_id")
   action      String
   entityType  String   @map("entity_type")
@@ -710,8 +795,11 @@ model AuditLog {
   ipAddress   String?  @map("ip_address")
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  actor User? @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+  salon Salon? @relation(fields: [salonId], references: [id], onDelete: Cascade)
+  actor User?  @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
 
+  @@index([salonId, entityType, entityId])
+  @@index([salonId, createdAt])
   @@index([entityType, entityId])
   @@index([actorUserId, createdAt])
   @@map("audit_logs")

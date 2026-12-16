@@ -6,11 +6,13 @@ import { formatDateInZone, formatTimeInZone } from "@/lib/format";
 import { requireApiAdmin } from "@/server/auth/guards";
 import { prisma } from "@/server/db/prisma";
 import { dispatchAppointmentNotification } from "@/server/services/notification.service";
+import { assertSalonOwnership } from "@/server/tenant/resolve-salon";
 
 export async function GET() {
   try {
-    await requireApiAdmin("bookings:manage");
+    const admin = await requireApiAdmin("bookings:manage");
     const notifications = await prisma.notification.findMany({
+      where: { salonId: admin.salonId },
       orderBy: { createdAt: "desc" },
       take: 80,
     });
@@ -24,15 +26,17 @@ const remindSchema = z.object({ appointmentId: z.string().min(1) });
 
 export async function POST(request: NextRequest) {
   try {
-    await requireApiAdmin("bookings:manage");
+    const admin = await requireApiAdmin("bookings:manage");
     const { appointmentId } = remindSchema.parse(await request.json());
     const appt = await prisma.appointment.findUnique({
       where: { id: appointmentId },
       include: { staff: true },
     });
     if (!appt) throw new NotFoundError("Appointment", appointmentId);
+    assertSalonOwnership(appt.salonId, admin.salonId, "Appointment");
 
     await dispatchAppointmentNotification({
+      salonId: appt.salonId,
       userId: appt.customerId,
       appointmentId: appt.id,
       type: NotificationType.REMINDER,

@@ -12,6 +12,7 @@ export const cmsPageUpdateSchema = z.object({
 export const cmsSectionUpdateSchema = z.object({
   pageSlug: z.string().min(1),
   key: z.string().min(1),
+  segment: z.enum(["MEN", "WOMEN"]).nullable().optional(),
   title: z.string().trim().max(200).optional(),
   subtitle: z.string().trim().max(500).optional(),
   badge: z.string().trim().max(80).optional(),

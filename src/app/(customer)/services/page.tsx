@@ -1,14 +1,21 @@
+import { cookies } from "next/headers";
 import { Suspense } from "react";
 import { ServicesExplorer } from "@/components/customer/services-explorer";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+  GENDER_COOKIE_NAME,
+  resolvePreferredSegment,
+  type GenderSegmentType,
+} from "@/lib/gender";
 import { getSessionUser } from "@/server/auth/session";
 import { prisma } from "@/server/db/prisma";
 import { getPublicCatalog } from "@/server/services/catalog.service";
+import { resolveSalonForRequest } from "@/server/tenant/resolve-salon";
 
 export default function ServicesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ category?: string; filter?: string }>;
+  searchParams: Promise<{ category?: string; filter?: string; gender?: string }>;
 }) {
   return (
     <div className="space-y-6">
@@ -37,13 +44,21 @@ export default function ServicesPage({
 async function ServicesContent({
   searchParams,
 }: {
-  searchParams: Promise<{ category?: string; filter?: string }>;
+  searchParams: Promise<{ category?: string; filter?: string; gender?: string }>;
 }) {
-  const [params, catalog, user] = await Promise.all([
+  const [params, cookieStore, salon, user] = await Promise.all([
     searchParams,
-    getPublicCatalog(),
+    cookies(),
+    resolveSalonForRequest(),
     getSessionUser(),
   ]);
+
+  const catalog = await getPublicCatalog(salon?.id);
+  const initialSegment = resolvePreferredSegment({
+    requested: params.gender,
+    cookieValue: cookieStore.get(GENDER_COOKIE_NAME)?.value,
+    allowedSegments: catalog.allowedSegments,
+  });
 
   let favoriteIds: string[] = [];
   if (user) {
@@ -56,8 +71,30 @@ async function ServicesContent({
 
   return (
     <ServicesExplorer
-      categories={catalog.categories}
-      services={catalog.services}
+      salonName={salon?.name}
+      salonPhone={salon?.phone}
+      allowedSegments={catalog.allowedSegments}
+      initialSegment={initialSegment}
+      categories={catalog.categories.map((c) => ({
+        id: c.id,
+        segment: c.segment as GenderSegmentType,
+        name: c.name,
+        slug: c.slug,
+      }))}
+      services={catalog.services.map((s) => ({
+        id: s.id,
+        segment: s.segment as GenderSegmentType,
+        slug: s.slug,
+        name: s.name,
+        shortDesc: s.shortDesc,
+        durationMin: s.durationMin,
+        pricePaise: s.pricePaise,
+        discountPricePaise: s.discountPricePaise,
+        imageUrl: s.imageUrl,
+        isFeatured: s.isFeatured,
+        isPopular: s.isPopular,
+        category: { name: s.category.name },
+      }))}
       favoriteIds={favoriteIds}
       initialCategory={params.category}
       initialFilter={params.filter}

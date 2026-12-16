@@ -1,7 +1,11 @@
 import { z } from "zod";
 
+export const genderSegmentSchema = z.enum(["MEN", "WOMEN"]);
+export const salonBusinessTypeSchema = z.enum(["MEN_ONLY", "WOMEN_ONLY", "UNISEX"]);
+
 export const categoryUpsertSchema = z.object({
   id: z.string().optional(),
+  segment: genderSegmentSchema.default("WOMEN"),
   name: z.string().trim().min(2).max(60),
   slug: z.string().trim().min(2).max(80).regex(/^[a-z0-9-]+$/),
   description: z.string().trim().max(300).optional(),
@@ -12,6 +16,7 @@ export const categoryUpsertSchema = z.object({
 
 export const serviceUpsertSchema = z.object({
   id: z.string().optional(),
+  segment: genderSegmentSchema.default("WOMEN"),
   categoryId: z.string().min(1),
   name: z.string().trim().min(2).max(100),
   slug: z.string().trim().min(2).max(120).regex(/^[a-z0-9-]+$/),
@@ -37,6 +42,7 @@ export const staffScheduleItemSchema = z.object({
 
 export const staffUpsertSchema = z.object({
   id: z.string().optional(),
+  segment: genderSegmentSchema.default("WOMEN"),
   name: z.string().trim().min(2).max(80),
   slug: z.string().trim().min(2).max(100).regex(/^[a-z0-9-]+$/),
   title: z.string().trim().min(2).max(80),
@@ -69,6 +75,7 @@ export const staffLeaveSchema = z.object({
 
 export const couponUpsertSchema = z.object({
   id: z.string().optional(),
+  segment: genderSegmentSchema.default("WOMEN"),
   code: z.string().trim().min(3).max(32).toUpperCase(),
   title: z.string().trim().min(2).max(80),
   description: z.string().trim().max(250).optional(),
@@ -100,4 +107,21 @@ export const refundCreateSchema = z.object({
   paymentId: z.string().min(1),
   amountInr: z.coerce.number().positive().optional(),
   reason: z.string().trim().min(3).max(300),
+});
+
+export const businessExperienceUpdateSchema = z.object({
+  businessType: salonBusinessTypeSchema,
+  experiences: z
+    .array(
+      z.object({
+        segment: genderSegmentSchema,
+        title: z.string().trim().min(2).max(40),
+        subtitle: z.string().trim().min(2).max(120),
+        description: z.string().trim().max(300).nullable().optional(),
+        imageUrl: z.string().trim().max(500).nullable().optional(),
+        isEnabled: z.boolean(),
+      }),
+    )
+    .min(1)
+    .max(2),
 });

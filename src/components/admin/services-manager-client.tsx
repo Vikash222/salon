@@ -2,9 +2,10 @@
 
 import { Plus, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { ImagePickerField } from "@/components/admin/image-picker-field";
+import { SegmentFilterPills } from "@/components/admin/segment-filter-pills";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -21,9 +22,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { formatDuration, formatPrice } from "@/lib/format";
+import type { GenderSegmentType, SalonBusinessTypeValue } from "@/lib/gender";
 
 interface CatRow {
   id: string;
+  segment: GenderSegmentType;
   name: string;
   slug: string;
   description: string | null;
@@ -34,6 +37,7 @@ interface CatRow {
 
 interface SvcRow {
   id: string;
+  segment: GenderSegmentType;
   categoryId: string;
   name: string;
   slug: string;
@@ -53,18 +57,27 @@ interface SvcRow {
 export function ServicesManagerClient({
   services,
   categories,
+  businessType = "UNISEX",
 }: {
   services: SvcRow[];
   categories: CatRow[];
+  businessType?: SalonBusinessTypeValue;
 }) {
   const router = useRouter();
+  const defaultSegment: GenderSegmentType =
+    businessType === "MEN_ONLY" ? "MEN" : "WOMEN";
+  const [segmentFilter, setSegmentFilter] = useState<"ALL" | GenderSegmentType>("ALL");
   const [svcOpen, setSvcOpen] = useState(false);
   const [catOpen, setCatOpen] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const [svcForm, setSvcForm] = useState({
     id: "",
-    categoryId: categories[0]?.id ?? "",
+    segment: defaultSegment,
+    categoryId:
+      categories.find((c) => c.segment === defaultSegment)?.id ??
+      categories[0]?.id ??
+      "",
     name: "",
     slug: "",
     shortDesc: "",
@@ -81,6 +94,7 @@ export function ServicesManagerClient({
 
   const [catForm, setCatForm] = useState({
     id: "",
+    segment: defaultSegment,
     name: "",
     slug: "",
     description: "",
@@ -89,9 +103,31 @@ export function ServicesManagerClient({
     isActive: true,
   });
 
+  const visibleServices = useMemo(
+    () =>
+      segmentFilter === "ALL"
+        ? services
+        : services.filter((s) => s.segment === segmentFilter),
+    [services, segmentFilter],
+  );
+
+  const visibleCategories = useMemo(
+    () =>
+      segmentFilter === "ALL"
+        ? categories
+        : categories.filter((c) => c.segment === segmentFilter),
+    [categories, segmentFilter],
+  );
+
+  const matchingCategories = useMemo(
+    () => categories.filter((c) => c.segment === svcForm.segment),
+    [categories, svcForm.segment],
+  );
+
   function openEditService(s: SvcRow) {
     setSvcForm({
       id: s.id,
+      segment: s.segment,
       categoryId: s.categoryId,
       name: s.name,
       slug: s.slug,
@@ -179,10 +215,17 @@ export function ServicesManagerClient({
   return (
     <Tabs defaultValue="services" className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <TabsList>
-          <TabsTrigger value="services">Services ({services.length})</TabsTrigger>
-          <TabsTrigger value="categories">Categories ({categories.length})</TabsTrigger>
-        </TabsList>
+        <div className="flex flex-wrap items-center gap-3">
+          <TabsList>
+            <TabsTrigger value="services">Services ({visibleServices.length})</TabsTrigger>
+            <TabsTrigger value="categories">Categories ({visibleCategories.length})</TabsTrigger>
+          </TabsList>
+          <SegmentFilterPills
+            value={segmentFilter}
+            onChange={setSegmentFilter}
+            businessType={businessType}
+          />
+        </div>
 
         <div className="flex gap-2">
           <Button
@@ -190,12 +233,18 @@ export function ServicesManagerClient({
             size="sm"
             className="rounded-full"
             onClick={() => {
+              const targetSeg: GenderSegmentType =
+                segmentFilter === "ALL" ? defaultSegment : segmentFilter;
               setCatForm({
                 id: "",
+                segment: targetSeg,
                 name: "",
                 slug: "",
                 description: "",
-                imageUrl: "/images/salon/service-hair.png",
+                imageUrl:
+                  targetSeg === "MEN"
+                    ? "/images/salon/service-men-grooming.png"
+                    : "/images/salon/service-hair.png",
                 sortOrder: categories.length + 1,
                 isActive: true,
               });
@@ -208,9 +257,15 @@ export function ServicesManagerClient({
             size="sm"
             className="rounded-full"
             onClick={() => {
+              const targetSeg: GenderSegmentType =
+                segmentFilter === "ALL" ? defaultSegment : segmentFilter;
               setSvcForm({
                 id: "",
-                categoryId: categories[0]?.id ?? "",
+                segment: targetSeg,
+                categoryId:
+                  categories.find((c) => c.segment === targetSeg)?.id ??
+                  categories[0]?.id ??
+                  "",
                 name: "",
                 slug: "",
                 shortDesc: "",
@@ -219,7 +274,10 @@ export function ServicesManagerClient({
                 bufferAfterMin: 10,
                 priceInr: 1500,
                 discountPriceInr: "",
-                imageUrl: "/images/salon/service-hair.png",
+                imageUrl:
+                  targetSeg === "MEN"
+                    ? "/images/salon/service-men-grooming.png"
+                    : "/images/salon/service-hair.png",
                 isFeatured: false,
                 isPopular: false,
                 isActive: true,
@@ -233,13 +291,18 @@ export function ServicesManagerClient({
       </div>
 
       <TabsContent value="services" className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
-        {services.map((s) => (
+        {visibleServices.map((s) => (
           <div key={s.id} className="app-card flex flex-col justify-between p-4">
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
-                <Badge variant="secondary" className="rounded-full text-[10px]">
-                  {s.category.name}
-                </Badge>
+                <div className="flex items-center gap-1.5">
+                  <Badge variant="outline" className="rounded-full text-[10px]">
+                    {s.segment}
+                  </Badge>
+                  <Badge variant="secondary" className="rounded-full text-[10px]">
+                    {s.category.name}
+                  </Badge>
+                </div>
                 <Badge variant={s.isActive ? "default" : "outline"} className="rounded-full text-[10px]">
                   {s.isActive ? "Active" : "Disabled"}
                 </Badge>
@@ -262,10 +325,15 @@ export function ServicesManagerClient({
       </TabsContent>
 
       <TabsContent value="categories" className="grid gap-3.5 sm:grid-cols-2">
-        {categories.map((c) => (
+        {visibleCategories.map((c) => (
           <div key={c.id} className="app-card flex items-center justify-between p-4">
-            <div>
-              <h3 className="text-sm font-semibold">{c.name}</h3>
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <h3 className="text-sm font-semibold">{c.name}</h3>
+                <Badge variant="outline" className="rounded-full text-[10px]">
+                  {c.segment}
+                </Badge>
+              </div>
               <p className="text-xs text-muted-foreground">{c.description}</p>
             </div>
             <Button
@@ -275,6 +343,7 @@ export function ServicesManagerClient({
               onClick={() => {
                 setCatForm({
                   id: c.id,
+                  segment: c.segment,
                   name: c.name,
                   slug: c.slug,
                   description: c.description ?? "",
@@ -320,19 +389,42 @@ export function ServicesManagerClient({
                 />
               </div>
             </div>
-            <div className="space-y-1">
-              <Label>Category</Label>
-              <Select
-                value={svcForm.categoryId}
-                onValueChange={(v) => setSvcForm((p) => ({ ...p, categoryId: v }))}
-              >
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {categories.map((c) => (
-                    <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1">
+                <Label>Gender Experience</Label>
+                <Select
+                  value={svcForm.segment}
+                  onValueChange={(v) => {
+                    const seg = v as GenderSegmentType;
+                    const firstCat = categories.find((c) => c.segment === seg);
+                    setSvcForm((p) => ({
+                      ...p,
+                      segment: seg,
+                      categoryId: firstCat?.id ?? "",
+                    }));
+                  }}
+                >
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="MEN">MEN</SelectItem>
+                    <SelectItem value="WOMEN">WOMEN</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <Label>Category</Label>
+                <Select
+                  value={svcForm.categoryId}
+                  onValueChange={(v) => setSvcForm((p) => ({ ...p, categoryId: v }))}
+                >
+                  <SelectTrigger><SelectValue placeholder="Create matching category first" /></SelectTrigger>
+                  <SelectContent>
+                    {matchingCategories.map((c) => (
+                      <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               <div className="space-y-1">
@@ -426,6 +518,19 @@ export function ServicesManagerClient({
             <DialogTitle>{catForm.id ? "Edit Category" : "New Category"}</DialogTitle>
           </DialogHeader>
           <div className="space-y-3 text-sm">
+            <div className="space-y-1">
+              <Label>Gender Experience</Label>
+              <Select
+                value={catForm.segment}
+                onValueChange={(v) => setCatForm((p) => ({ ...p, segment: v as GenderSegmentType }))}
+              >
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="MEN">MEN</SelectItem>
+                  <SelectItem value="WOMEN">WOMEN</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
             <div className="space-y-1">
               <Label>Name</Label>
               <Input

@@ -3,15 +3,19 @@ import { requirePageAdmin } from "@/server/auth/guards";
 import { prisma } from "@/server/db/prisma";
 
 export default async function AdminNotificationsPage() {
-  await requirePageAdmin("bookings:manage");
+  const admin = await requirePageAdmin("bookings:manage");
   const [upcoming, logs] = await Promise.all([
     prisma.appointment.findMany({
-      where: { startAt: { gte: new Date() }, status: "CONFIRMED" },
+      where: { salonId: admin.salonId, startAt: { gte: new Date() }, status: "CONFIRMED" },
       select: { id: true, bookingCode: true, customerName: true, startAt: true },
       orderBy: { startAt: "asc" },
       take: 15,
     }),
-    prisma.notification.findMany({ orderBy: { createdAt: "desc" }, take: 50 }),
+    prisma.notification.findMany({
+      where: { salonId: admin.salonId },
+      orderBy: { createdAt: "desc" },
+      take: 50,
+    }),
   ]);
 
   return (

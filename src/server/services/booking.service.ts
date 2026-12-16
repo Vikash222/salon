@@ -13,7 +13,13 @@ import {
 } from "@/generated/prisma/client";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { formatDateInZone, formatTimeInZone } from "@/lib/format";
+import {
+  getAllowedSegments,
+  type GenderSegmentType,
+  type SalonBusinessTypeValue,
+} from "@/lib/gender";
 import { prisma } from "@/server/db/prisma";
+import { assertSalonOwnership, resolveSalonForRequest } from "@/server/tenant/resolve-salon";
 import { recordAuditLog } from "./audit.service";
 import { dispatchAppointmentNotification } from "./notification.service";
 import {
@@ -43,6 +49,8 @@ function getDateStrInZone(date: Date, timeZone: string): string {
 }
 
 export async function createTransactionalBooking(params: {
+  salonId?: string;
+  segment?: GenderSegmentType;
   actorUserId: string | null;
   serviceIds: string[];
   staffId?: string;
@@ -54,7 +62,7 @@ export async function createTransactionalBooking(params: {
   couponCode?: string;
   paymentMode: PaymentMode;
 }) {
-  const salon = await prisma.salon.findUnique({ where: { slug: "main" } });
+  const salon = await resolveSalonForRequest(params.salonId ? { salonId: params.salonId } : undefined);
   if (!salon) throw new NotFoundError("Salon");
 
   if (params.paymentMode === PaymentMode.PAY_AT_SALON && !salon.allowPayAtSalon) {
@@ -76,16 +84,45 @@ export async function createTransactionalBooking(params: {
 
   const result = await prisma.$transaction(
     async (tx) => {
-      // 1. Load & verify services
+      // 1. Load & verify services + enforce GenderSegment & BusinessType
       const services = await tx.service.findMany({
         where: {
           id: { in: params.serviceIds },
           salonId: salon.id,
           isActive: true,
+          category: { isActive: true },
         },
+        include: { category: true },
       });
       if (services.length !== params.serviceIds.length || services.length === 0) {
         throw new ValidationError("Selected services are unavailable");
+      }
+
+      const segmentSet = new Set(services.map((s) => s.segment));
+      if (segmentSet.size !== 1) {
+        throw new ValidationError("Men's and Women's services cannot be booked together");
+      }
+      const bookingSegment = services[0].segment as GenderSegmentType;
+
+      if (params.segment && params.segment !== bookingSegment) {
+        throw new ValidationError("Selected services do not match the selected category");
+      }
+
+      const freshSalon = await tx.salon.findUnique({
+        where: { id: salon.id },
+        select: {
+          businessType: true,
+          genderExperiences: { select: { segment: true, isEnabled: true } },
+        },
+      });
+      const allowedSegments = getAllowedSegments(
+        (freshSalon?.businessType ?? salon.businessType) as SalonBusinessTypeValue,
+        freshSalon?.genderExperiences ?? salon.genderExperiences,
+      );
+      if (!allowedSegments.includes(bookingSegment)) {
+        throw new ValidationError(
+          `${bookingSegment === "MEN" ? "Men's" : "Women's"} bookings are currently disabled for this salon`,
+        );
       }
 
       const totalDurationMin = services.reduce((s, item) => s + item.durationMin, 0);
@@ -95,10 +132,11 @@ export async function createTransactionalBooking(params: {
       const endAt = new Date(startAt.getTime() + totalDurationMin * 60_000);
       const bufferEndAt = new Date(endAt.getTime() + bufferAfterMin * 60_000);
 
-      // 2. Determine candidate staff ordered cleanly and lock rows
+      // 2. Determine candidate staff filtered strictly by salon & bookingSegment, then lock rows
       const candidateStaff = await tx.staff.findMany({
         where: {
           salonId: salon.id,
+          segment: bookingSegment,
           isActive: true,
           ...(params.staffId ? { id: params.staffId } : {}),
           AND: params.serviceIds.map((svcId) => ({
@@ -235,7 +273,9 @@ export async function createTransactionalBooking(params: {
 
       if (params.couponCode?.trim()) {
         const code = params.couponCode.trim().toUpperCase();
-        const coupon = await tx.coupon.findUnique({ where: { code } });
+        const coupon = await tx.coupon.findUnique({
+          where: { salonId_code: { salonId: salon.id, code } },
+        });
         const now = new Date();
         if (
           !coupon ||
@@ -245,6 +285,11 @@ export async function createTransactionalBooking(params: {
           (coupon.usageLimit !== null && coupon.usedCount >= coupon.usageLimit)
         ) {
           throw new ValidationError("Coupon code is invalid or expired");
+        }
+        if (coupon.segment !== bookingSegment) {
+          throw new ValidationError(
+            `Coupon ${code} is only valid for ${coupon.segment === "MEN" ? "Men's" : "Women's"} bookings`,
+          );
         }
         if (subtotalPaise < coupon.minOrderPaise) {
           throw new ValidationError(
@@ -280,6 +325,7 @@ export async function createTransactionalBooking(params: {
         data: {
           bookingCode: generateBookingCode(),
           salonId: salon.id,
+          segment: bookingSegment,
           customerId,
           staffId: assignedStaffId,
           couponId,
@@ -351,6 +397,7 @@ export async function createTransactionalBooking(params: {
     const dateLabel = formatDateInZone(result.appointment.startAt, salon.timezone);
     const timeLabel = formatTimeInZone(result.appointment.startAt, salon.timezone);
     await dispatchAppointmentNotification({
+      salonId: salon.id,
       userId: result.appointment.customerId,
       appointmentId: result.appointment.id,
       type: NotificationType.BOOKING_CONFIRMED,
@@ -362,6 +409,7 @@ export async function createTransactionalBooking(params: {
   }
 
   await recordAuditLog({
+    salonId: salon.id,
     actorUserId: params.actorUserId ?? result.appointment.customerId,
     action: "booking.created",
     entityType: "appointment",
@@ -369,6 +417,7 @@ export async function createTransactionalBooking(params: {
     metadata: {
       bookingCode: result.appointment.bookingCode,
       paymentMode: params.paymentMode,
+      segment: result.appointment.segment,
     },
   });
 
@@ -379,6 +428,7 @@ export async function cancelCustomerAppointment(params: {
   appointmentId: string;
   actorUserId: string;
   isAdmin?: boolean;
+  adminSalonId?: string;
   reason?: string;
 }) {
   const appt = await prisma.appointment.findUnique({
@@ -387,6 +437,9 @@ export async function cancelCustomerAppointment(params: {
   });
   if (!appt) throw new NotFoundError("Appointment", params.appointmentId);
 
+  if (params.isAdmin && params.adminSalonId) {
+    assertSalonOwnership(appt.salonId, params.adminSalonId, "Appointment");
+  }
   if (!params.isAdmin && appt.customerId !== params.actorUserId) {
     throw new ForbiddenError("You can only cancel your own appointments");
   }
@@ -417,6 +470,7 @@ export async function cancelCustomerAppointment(params: {
   });
 
   await dispatchAppointmentNotification({
+    salonId: appt.salonId,
     userId: appt.customerId,
     appointmentId: appt.id,
     type: NotificationType.BOOKING_CANCELLED,
@@ -427,6 +481,7 @@ export async function cancelCustomerAppointment(params: {
   });
 
   await recordAuditLog({
+    salonId: appt.salonId,
     actorUserId: params.actorUserId,
     action: "booking.cancelled",
     entityType: "appointment",
@@ -441,6 +496,7 @@ export async function rescheduleAppointment(params: {
   appointmentId: string;
   actorUserId: string;
   isAdmin?: boolean;
+  adminSalonId?: string;
   startAtIso: string;
   staffId?: string;
 }) {
@@ -450,6 +506,9 @@ export async function rescheduleAppointment(params: {
   });
   if (!appt) throw new NotFoundError("Appointment", params.appointmentId);
 
+  if (params.isAdmin && params.adminSalonId) {
+    assertSalonOwnership(appt.salonId, params.adminSalonId, "Appointment");
+  }
   if (!params.isAdmin && appt.customerId !== params.actorUserId) {
     throw new ForbiddenError("You can only reschedule your own appointments");
   }
@@ -478,8 +537,13 @@ export async function rescheduleAppointment(params: {
     async (tx) => {
       await tx.$executeRaw`SELECT id FROM staff WHERE id = ${targetStaffId} FOR UPDATE`;
 
-      const staffRow = await tx.staff.findUnique({
-        where: { id: targetStaffId, isActive: true },
+      const staffRow = await tx.staff.findFirst({
+        where: {
+          id: targetStaffId,
+          salonId: appt.salonId,
+          segment: appt.segment,
+          isActive: true,
+        },
         include: {
           schedules: { where: { dayOfWeek } },
           breaks: { where: { isActive: true, OR: [{ dayOfWeek: null }, { dayOfWeek }] } },
@@ -549,6 +613,7 @@ export async function rescheduleAppointment(params: {
   );
 
   await dispatchAppointmentNotification({
+    salonId: appt.salonId,
     userId: appt.customerId,
     appointmentId: appt.id,
     type: NotificationType.BOOKING_RESCHEDULED,
@@ -559,6 +624,7 @@ export async function rescheduleAppointment(params: {
   });
 
   await recordAuditLog({
+    salonId: appt.salonId,
     actorUserId: params.actorUserId,
     action: "booking.rescheduled",
     entityType: "appointment",

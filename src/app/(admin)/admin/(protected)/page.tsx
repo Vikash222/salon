@@ -12,7 +12,7 @@ export default async function AdminDashboardPage({
 }: {
   searchParams: Promise<{ denied?: string }>;
 }) {
-  await requirePageAdmin();
+  const admin = await requirePageAdmin();
   await connection();
   const { denied } = await searchParams;
   const now = new Date();
@@ -32,38 +32,47 @@ export default async function AdminDashboardPage({
     recentAppointments,
     recentAudit,
   ] = await Promise.all([
-    prisma.appointment.count(),
+    prisma.appointment.count({ where: { salonId: admin.salonId } }),
     prisma.appointment.count({
       where: {
+        salonId: admin.salonId,
         startAt: { gte: startOfDay, lte: endOfDay },
         status: { not: AppointmentStatus.CANCELLED },
       },
     }),
     prisma.appointment.count({
       where: {
+        salonId: admin.salonId,
         startAt: { gte: now },
         status: { in: [AppointmentStatus.CONFIRMED, AppointmentStatus.CHECKED_IN] },
       },
     }),
-    prisma.user.count({ where: { roleType: "CUSTOMER" } }),
-    prisma.appointment.count({ where: { status: AppointmentStatus.CANCELLED } }),
+    prisma.user.count({
+      where: { roleType: "CUSTOMER", appointments: { some: { salonId: admin.salonId } } },
+    }),
+    prisma.appointment.count({
+      where: { salonId: admin.salonId, status: AppointmentStatus.CANCELLED },
+    }),
     prisma.payment.aggregate({
-      where: { status: PaymentStatus.CAPTURED },
+      where: { status: PaymentStatus.CAPTURED, appointment: { salonId: admin.salonId } },
       _sum: { amountPaise: true },
     }),
     prisma.appointment.aggregate({
       where: {
+        salonId: admin.salonId,
         status: { in: [AppointmentStatus.CONFIRMED, AppointmentStatus.CHECKED_IN, AppointmentStatus.COMPLETED] },
         amountDuePaise: { gt: 0 },
       },
       _sum: { amountDuePaise: true },
     }),
     prisma.appointment.findMany({
+      where: { salonId: admin.salonId },
       include: { staff: true, services: true },
       orderBy: { createdAt: "desc" },
       take: 6,
     }),
     prisma.auditLog.findMany({
+      where: { salonId: admin.salonId },
       include: { actor: { select: { name: true } } },
       orderBy: { createdAt: "desc" },
       take: 6,

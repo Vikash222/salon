@@ -2,8 +2,9 @@
 
 import { Plus, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
+import { SegmentFilterPills } from "@/components/admin/segment-filter-pills";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -11,9 +12,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { formatPrice } from "@/lib/format";
+import type { GenderSegmentType, SalonBusinessTypeValue } from "@/lib/gender";
 
 interface CouponRow {
   id: string;
+  segment: GenderSegmentType;
   code: string;
   title: string;
   discountType: string;
@@ -24,10 +27,20 @@ interface CouponRow {
   isActive: boolean;
 }
 
-export function CouponsManagerClient({ coupons }: { coupons: CouponRow[] }) {
+export function CouponsManagerClient({
+  coupons,
+  businessType = "UNISEX",
+}: {
+  coupons: CouponRow[];
+  businessType?: SalonBusinessTypeValue;
+}) {
   const router = useRouter();
+  const defaultSegment: GenderSegmentType =
+    businessType === "MEN_ONLY" ? "MEN" : "WOMEN";
+  const [segmentFilter, setSegmentFilter] = useState<"ALL" | GenderSegmentType>("ALL");
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({
+    segment: defaultSegment,
     code: "",
     title: "",
     discountType: "PERCENT" as "PERCENT" | "FLAT",
@@ -36,6 +49,14 @@ export function CouponsManagerClient({ coupons }: { coupons: CouponRow[] }) {
     maxDiscountInr: "500",
     usageLimit: "100",
   });
+
+  const visibleCoupons = useMemo(
+    () =>
+      segmentFilter === "ALL"
+        ? coupons
+        : coupons.filter((c) => c.segment === segmentFilter),
+    [coupons, segmentFilter],
+  );
 
   async function saveCoupon() {
     const res = await fetch("/api/admin/coupons", {
@@ -69,18 +90,36 @@ export function CouponsManagerClient({ coupons }: { coupons: CouponRow[] }) {
 
   return (
     <div className="space-y-4">
-      <div className="flex justify-end">
-        <Button size="sm" className="rounded-full" onClick={() => setOpen(true)}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <SegmentFilterPills
+          value={segmentFilter}
+          onChange={setSegmentFilter}
+          businessType={businessType}
+        />
+        <Button
+          size="sm"
+          className="rounded-full"
+          onClick={() => {
+            setForm((p) => ({
+              ...p,
+              segment: segmentFilter === "ALL" ? defaultSegment : segmentFilter,
+            }));
+            setOpen(true);
+          }}
+        >
           <Plus className="mr-1 size-3.5" /> New Coupon
         </Button>
       </div>
 
       <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
-        {coupons.map((c) => (
+        {visibleCoupons.map((c) => (
           <div key={c.id} className="app-card flex items-start justify-between p-4">
             <div className="space-y-1">
               <div className="flex items-center gap-2">
                 <span className="font-mono text-sm font-semibold">{c.code}</span>
+                <Badge variant="outline" className="rounded-full text-[10px]">
+                  {c.segment}
+                </Badge>
                 <Badge variant={c.isActive ? "default" : "secondary"} className="rounded-full text-[10px]">
                   {c.isActive ? "Active" : "Inactive"}
                 </Badge>
@@ -108,6 +147,16 @@ export function CouponsManagerClient({ coupons }: { coupons: CouponRow[] }) {
         <DialogContent className="rounded-2xl">
           <DialogHeader><DialogTitle>Create Promotional Coupon</DialogTitle></DialogHeader>
           <div className="space-y-3 text-sm">
+            <div className="space-y-1">
+              <Label>Gender Experience</Label>
+              <Select value={form.segment} onValueChange={(v) => setForm((p) => ({ ...p, segment: v as GenderSegmentType }))}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="MEN">MEN</SelectItem>
+                  <SelectItem value="WOMEN">WOMEN</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1">
                 <Label>Code</Label>

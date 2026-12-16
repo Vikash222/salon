@@ -3,8 +3,11 @@ import { requirePageAdmin } from "@/server/auth/guards";
 import { prisma } from "@/server/db/prisma";
 
 export default async function AdminReviewsPage() {
-  await requirePageAdmin("reviews:manage");
-  const reviews = await prisma.review.findMany({ orderBy: { createdAt: "desc" } });
+  const admin = await requirePageAdmin("reviews:manage");
+  const reviews = await prisma.review.findMany({
+    where: { salonId: admin.salonId },
+    orderBy: { createdAt: "desc" },
+  });
 
   return (
     <div className="space-y-5">

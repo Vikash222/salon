@@ -1,15 +1,21 @@
 import { SettingsManagerClient } from "@/components/admin/settings-manager-client";
-import { requirePageAdmin } from "@/server/auth/guards";
+import type { GenderExperienceItem, SalonBusinessTypeValue } from "@/lib/gender";
+import { isSuperAdminUser, requirePageAdmin } from "@/server/auth/guards";
 import { prisma } from "@/server/db/prisma";
 import { getMaskedIntegrationSettings } from "@/server/services/integration-config.service";
 import { parseBusinessHours } from "@/server/services/slot-engine";
 
 export default async function AdminSettingsPage() {
-  await requirePageAdmin("settings:manage");
+  const admin = await requirePageAdmin("settings:manage");
   const [salon, socialSetting, integrations] = await Promise.all([
-    prisma.salon.findUnique({ where: { slug: "main" } }),
-    prisma.setting.findUnique({ where: { key: "social_links" } }),
-    getMaskedIntegrationSettings(),
+    prisma.salon.findUnique({
+      where: { id: admin.salonId },
+      include: { genderExperiences: { orderBy: { sortOrder: "asc" } } },
+    }),
+    prisma.setting.findUnique({
+      where: { salonId_key: { salonId: admin.salonId, key: "social_links" } },
+    }),
+    getMaskedIntegrationSettings(admin.salonId),
   ]);
 
   if (!salon) return null;
@@ -17,12 +23,15 @@ export default async function AdminSettingsPage() {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Settings, Integrations &amp; Security</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Settings, Customer Experience &amp; Security</h1>
         <p className="text-xs text-muted-foreground">
-          Configure studio details, Razorpay, SMTP email, Cloudinary, password, and active sessions.
+          Configure salon business type, Men/Women categories, studio hours, Razorpay, SMTP email, Cloudinary, and security.
         </p>
       </div>
       <SettingsManagerClient
+        isSuperAdmin={isSuperAdminUser(admin)}
+        businessType={salon.businessType as SalonBusinessTypeValue}
+        genderExperiences={salon.genderExperiences as GenderExperienceItem[]}
         salon={{
           ...salon,
           businessHours: parseBusinessHours(salon.businessHours),

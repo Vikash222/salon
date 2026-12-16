@@ -4,6 +4,7 @@ import { Search } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
+import { SegmentFilterPills } from "@/components/admin/segment-filter-pills";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -18,10 +19,12 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatDateInZone, formatPrice, formatTimeInZone } from "@/lib/format";
+import type { GenderSegmentType, SalonBusinessTypeValue } from "@/lib/gender";
 
 export interface AdminBookingRow {
   id: string;
   bookingCode: string;
+  segment: GenderSegmentType;
   customerName: string;
   customerPhone: string;
   customerEmail: string | null;
@@ -32,20 +35,23 @@ export interface AdminBookingRow {
   totalPaise: number;
   amountPaidPaise: number;
   amountDuePaise: number;
-  staff: { id: string; name: string };
+  staff: { id: string; name: string; segment: GenderSegmentType };
   services: Array<{ serviceId: string; serviceName: string }>;
 }
 
 export function BookingsManagerClient({
   initialBookings,
   staffList,
+  businessType = "UNISEX",
 }: {
   initialBookings: AdminBookingRow[];
-  staffList: Array<{ id: string; name: string }>;
+  staffList: Array<{ id: string; name: string; segment: GenderSegmentType }>;
+  businessType?: SalonBusinessTypeValue;
 }) {
   const router = useRouter();
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
+  const [segmentFilter, setSegmentFilter] = useState<"ALL" | GenderSegmentType>("ALL");
   const [selected, setSelected] = useState<AdminBookingRow | null>(null);
   const [newStatus, setNewStatus] = useState("");
   const [newStaffId, setNewStaffId] = useState("");
@@ -56,12 +62,13 @@ export function BookingsManagerClient({
     const q = query.trim().toLowerCase();
     return initialBookings.filter((b) => {
       if (statusFilter !== "ALL" && b.status !== statusFilter) return false;
+      if (segmentFilter !== "ALL" && b.segment !== segmentFilter) return false;
       if (!q) return true;
       return `${b.bookingCode} ${b.customerName} ${b.customerPhone} ${b.staff.name}`
         .toLowerCase()
         .includes(q);
     });
-  }, [initialBookings, query, statusFilter]);
+  }, [initialBookings, query, statusFilter, segmentFilter]);
 
   async function patchAppointment(id: string, payload: Record<string, unknown>, message: string) {
     setSaving(true);
@@ -96,6 +103,11 @@ export function BookingsManagerClient({
             className="bg-card pl-9"
           />
         </div>
+        <SegmentFilterPills
+          value={segmentFilter}
+          onChange={setSegmentFilter}
+          businessType={businessType}
+        />
         <Select value={statusFilter} onValueChange={setStatusFilter}>
           <SelectTrigger className="w-44 bg-card">
             <SelectValue placeholder="Filter status" />
@@ -128,7 +140,14 @@ export function BookingsManagerClient({
           <TableBody>
             {filtered.map((b) => (
               <TableRow key={b.id}>
-                <TableCell className="font-mono text-xs font-medium">{b.bookingCode}</TableCell>
+                <TableCell className="font-mono text-xs font-medium">
+                  <div className="flex flex-col items-start gap-1">
+                    <span>{b.bookingCode}</span>
+                    <Badge variant="outline" className="rounded-full text-[9px]">
+                      {b.segment}
+                    </Badge>
+                  </div>
+                </TableCell>
                 <TableCell>
                   <p className="text-xs font-semibold">{b.customerName}</p>
                   <p className="text-[11px] text-muted-foreground">{b.customerPhone}</p>
@@ -214,11 +233,13 @@ export function BookingsManagerClient({
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      {staffList.map((s) => (
-                        <SelectItem key={s.id} value={s.id}>
-                          {s.name}
-                        </SelectItem>
-                      ))}
+                      {staffList
+                        .filter((s) => s.segment === selected.segment)
+                        .map((s) => (
+                          <SelectItem key={s.id} value={s.id}>
+                            {s.name}
+                          </SelectItem>
+                        ))}
                     </SelectContent>
                   </Select>
                 </div>

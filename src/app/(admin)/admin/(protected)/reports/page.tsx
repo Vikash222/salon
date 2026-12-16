@@ -3,27 +3,31 @@ import { requirePageAdmin } from "@/server/auth/guards";
 import { prisma } from "@/server/db/prisma";
 
 export default async function AdminReportsPage() {
-  await requirePageAdmin("reports:view");
+  const admin = await requirePageAdmin("reports:view");
 
   const [byStatus, byProvider, topServices, auditLogs] = await Promise.all([
     prisma.appointment.groupBy({
       by: ["status"],
+      where: { salonId: admin.salonId },
       _count: { _all: true },
       _sum: { totalPaise: true },
     }),
     prisma.payment.groupBy({
       by: ["provider", "status"],
+      where: { appointment: { salonId: admin.salonId } },
       _count: { _all: true },
       _sum: { amountPaise: true },
     }),
     prisma.appointmentService.groupBy({
       by: ["serviceName"],
+      where: { appointment: { salonId: admin.salonId } },
       _count: { _all: true },
       _sum: { pricePaise: true },
       orderBy: { _count: { serviceId: "desc" } },
       take: 8,
     }),
     prisma.auditLog.findMany({
+      where: { salonId: admin.salonId },
       include: { actor: { select: { name: true } } },
       orderBy: { createdAt: "desc" },
       take: 15,

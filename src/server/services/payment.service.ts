@@ -20,6 +20,7 @@ import {
 import { formatDateInZone, formatTimeInZone } from "@/lib/format";
 import { prisma } from "@/server/db/prisma";
 import { getRazorpayClient } from "@/server/integrations/razorpay";
+import { assertSalonOwnership } from "@/server/tenant/resolve-salon";
 import { recordAuditLog } from "./audit.service";
 import { getEffectiveRazorpayConfig } from "./integration-config.service";
 import { dispatchAppointmentNotification } from "./notification.service";
@@ -54,7 +55,7 @@ export async function createRazorpayOrderForAppointment(appointmentId: string) {
     throw new ValidationError("No remaining amount due for this booking");
   }
 
-  const { client, keyId } = await getRazorpayClient();
+  const { client, keyId } = await getRazorpayClient(appt.salonId);
   const receiptNumber = `RCPT-${appt.bookingCode}-${crypto.randomInt(100, 999)}`;
 
   const order = await client.orders.create({
@@ -146,6 +147,7 @@ async function finalizeCapturedPayment(params: {
   const timeLabel = formatTimeInZone(updatedAppt.startAt, updatedAppt.timezone);
 
   await dispatchAppointmentNotification({
+    salonId: updatedAppt.salonId,
     userId: updatedAppt.customerId,
     appointmentId: updatedAppt.id,
     type: NotificationType.PAYMENT_RECEIPT,
@@ -164,14 +166,15 @@ export async function verifyAndConfirmRazorpayCheckout(params: {
   razorpayPaymentId: string;
   razorpaySignature: string;
 }) {
-  const { keySecret } = await getRazorpayClient();
-
   const payment = await prisma.payment.findUnique({
     where: { razorpayOrderId: params.razorpayOrderId },
+    include: { appointment: { select: { salonId: true } } },
   });
   if (!payment || payment.appointmentId !== params.appointmentId) {
     throw new NotFoundError("Payment record");
   }
+
+  const { keySecret } = await getRazorpayClient(payment.appointment.salonId);
 
   const valid = verifyRazorpayCheckoutSignature(
     params.razorpayOrderId,
@@ -198,6 +201,7 @@ export async function verifyAndConfirmRazorpayCheckout(params: {
   });
 
   await recordAuditLog({
+    salonId: appointment.salonId,
     actorUserId: appointment.customerId,
     action: "payment.verified",
     entityType: "appointment",
@@ -241,18 +245,6 @@ export async function processRazorpayWebhook(params: {
   signature: string;
   eventIdHeader?: string | null;
 }) {
-  const rzpConfig = await getEffectiveRazorpayConfig();
-  if (!rzpConfig.webhookSecret) {
-    throw new ServiceUnavailableError(
-      "RAZORPAY_WEBHOOK_SECRET is not configured",
-      "RAZORPAY_WEBHOOK_NOT_CONFIGURED",
-    );
-  }
-
-  if (!verifyRazorpayWebhookSignature(params.rawBody, params.signature, rzpConfig.webhookSecret)) {
-    throw new UnauthorizedError("Invalid Razorpay webhook signature");
-  }
-
   const payload = JSON.parse(params.rawBody) as {
     event: string;
     payload?: {
@@ -265,6 +257,28 @@ export async function processRazorpayWebhook(params: {
       };
     };
   };
+
+  let targetSalonId: string | undefined;
+  const orderIdHint = payload.payload?.payment?.entity?.order_id;
+  if (orderIdHint) {
+    const matched = await prisma.payment.findUnique({
+      where: { razorpayOrderId: orderIdHint },
+      select: { appointment: { select: { salonId: true } } },
+    });
+    targetSalonId = matched?.appointment.salonId;
+  }
+
+  const rzpConfig = await getEffectiveRazorpayConfig(targetSalonId);
+  if (!rzpConfig.webhookSecret) {
+    throw new ServiceUnavailableError(
+      "RAZORPAY_WEBHOOK_SECRET is not configured",
+      "RAZORPAY_WEBHOOK_NOT_CONFIGURED",
+    );
+  }
+
+  if (!verifyRazorpayWebhookSignature(params.rawBody, params.signature, rzpConfig.webhookSecret)) {
+    throw new UnauthorizedError("Invalid Razorpay webhook signature");
+  }
 
   const eventId =
     params.eventIdHeader?.trim() ||
@@ -313,6 +327,7 @@ export async function processRazorpayWebhook(params: {
 export async function issuePaymentRefund(params: {
   paymentId: string;
   actorUserId: string;
+  adminSalonId?: string;
   amountPaise?: number;
   reason: string;
 }) {
@@ -321,6 +336,9 @@ export async function issuePaymentRefund(params: {
     include: { appointment: true, refunds: true },
   });
   if (!payment) throw new NotFoundError("Payment", params.paymentId);
+  if (params.adminSalonId) {
+    assertSalonOwnership(payment.appointment.salonId, params.adminSalonId, "Payment");
+  }
   if (payment.status !== PaymentStatus.CAPTURED && payment.status !== PaymentStatus.PARTIALLY_REFUNDED) {
     throw new ValidationError("Only captured payments can be refunded");
   }
@@ -337,7 +355,7 @@ export async function issuePaymentRefund(params: {
 
   let razorpayRefundId: string | null = null;
   if (payment.provider === PaymentProvider.RAZORPAY && payment.razorpayPaymentId) {
-    const { client } = await getRazorpayClient();
+    const { client } = await getRazorpayClient(payment.appointment.salonId);
     const rzpRefund = await client.payments.refund(payment.razorpayPaymentId, {
       amount: refundAmount,
       notes: { reason: params.reason },
@@ -379,6 +397,7 @@ export async function issuePaymentRefund(params: {
   });
 
   await recordAuditLog({
+    salonId: payment.appointment.salonId,
     actorUserId: params.actorUserId,
     action: "payment.refunded",
     entityType: "refund",

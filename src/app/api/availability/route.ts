@@ -15,6 +15,7 @@ export async function GET(request: NextRequest) {
     const input = availabilityQuerySchema.parse({
       serviceIds,
       staffId: searchParams.get("staffId") || undefined,
+      segment: searchParams.get("segment")?.toUpperCase() || undefined,
       date: searchParams.get("date") ?? "",
     });
 
@@ -22,6 +23,7 @@ export async function GET(request: NextRequest) {
       serviceIds: input.serviceIds,
       dateStr: input.date,
       staffId: input.staffId,
+      segment: input.segment,
       excludeAppointmentId: searchParams.get("excludeAppointmentId") || undefined,
     });
 

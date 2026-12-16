@@ -1,7 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { ArrowLeft, CheckCircle2, Clock, Mail, ShieldAlert, Smartphone } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Clock, ShieldAlert } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
@@ -19,7 +19,7 @@ function formatTimer(sec: number): string {
 }
 
 export function ForgotPasswordClient() {
-  const [channel, setChannel] = useState<"EMAIL" | "SMS">("EMAIL");
+  const channel = "EMAIL" as const;
   const [identifier, setIdentifier] = useState("");
   const [step, setStep] = useState<"request" | "verify" | "done">("request");
   const [cooldownSec, setCooldownSec] = useState(0);
@@ -133,36 +133,14 @@ export function ForgotPasswordClient() {
       <div className="app-card space-y-4 p-5">
         {step === "request" ? (
           <>
-            <div className="flex gap-2">
-              <Button
-                type="button"
-                size="sm"
-                variant={channel === "EMAIL" ? "default" : "outline"}
-                className="flex-1 rounded-full text-xs"
-                onClick={() => setChannel("EMAIL")}
-              >
-                <Mail className="mr-1.5 size-3.5" /> Email
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant={channel === "SMS" ? "default" : "outline"}
-                className="flex-1 rounded-full text-xs"
-                onClick={() => setChannel("SMS")}
-              >
-                <Smartphone className="mr-1.5 size-3.5" /> SMS
-              </Button>
-            </div>
-
             <div className="space-y-1.5">
-              <Label htmlFor="fp-id">
-                {channel === "EMAIL" ? "Registered Email" : "Registered Phone"}
-              </Label>
+              <Label htmlFor="fp-id">Registered Email</Label>
               <Input
                 id="fp-id"
+                type="email"
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
-                placeholder={channel === "EMAIL" ? "you@example.com" : "+919900112233"}
+                placeholder="you@example.com"
               />
             </div>
 

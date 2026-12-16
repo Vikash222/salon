@@ -23,12 +23,13 @@ function ensureVapidConfigured(): boolean {
 }
 
 export async function sendEmailNotification(params: {
+  salonId?: string;
   to: string;
   subject: string;
   text: string;
   html?: string;
 }): Promise<{ delivered: boolean; error?: string }> {
-  const smtp = await getEffectiveSmtpConfig();
+  const smtp = await getEffectiveSmtpConfig(params.salonId);
   if (!smtp.host || !smtp.user || !smtp.pass) {
     if (process.env.NODE_ENV !== "production") {
       console.info(`[EMAIL_DEV_DISPATCH] to=${params.to} subject="${params.subject}" body="${params.text}"`);
@@ -129,6 +130,7 @@ export async function sendWebPushToUser(
 }
 
 export async function dispatchAppointmentNotification(params: {
+  salonId?: string;
   userId: string;
   appointmentId: string;
   type: NotificationType;
@@ -140,6 +142,7 @@ export async function dispatchAppointmentNotification(params: {
 }) {
   await prisma.notification.create({
     data: {
+      salonId: params.salonId ?? null,
       userId: params.userId,
       appointmentId: params.appointmentId,
       channel: NotificationChannel.IN_APP,
@@ -153,12 +156,14 @@ export async function dispatchAppointmentNotification(params: {
 
   if (params.email) {
     const emailRes = await sendEmailNotification({
+      salonId: params.salonId,
       to: params.email,
       subject: params.title,
       text: params.body,
     });
     await prisma.notification.create({
       data: {
+        salonId: params.salonId ?? null,
         userId: params.userId,
         appointmentId: params.appointmentId,
         channel: NotificationChannel.EMAIL,
@@ -180,6 +185,7 @@ export async function dispatchAppointmentNotification(params: {
     });
     await prisma.notification.create({
       data: {
+        salonId: params.salonId ?? null,
         userId: params.userId,
         appointmentId: params.appointmentId,
         channel: NotificationChannel.SMS,
@@ -202,6 +208,7 @@ export async function dispatchAppointmentNotification(params: {
   if (pushCount > 0) {
     await prisma.notification.create({
       data: {
+        salonId: params.salonId ?? null,
         userId: params.userId,
         appointmentId: params.appointmentId,
         channel: NotificationChannel.PUSH,

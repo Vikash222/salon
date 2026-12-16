@@ -12,6 +12,7 @@ export async function POST(request: NextRequest) {
     const refund = await issuePaymentRefund({
       paymentId: input.paymentId,
       actorUserId: admin.id,
+      adminSalonId: admin.salonId,
       amountPaise: input.amountInr ? Math.round(input.amountInr * 100) : undefined,
       reason: input.reason,
     });

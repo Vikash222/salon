@@ -5,13 +5,17 @@ import { requirePageAdmin } from "@/server/auth/guards";
 import { prisma } from "@/server/db/prisma";
 
 export default async function AdminCustomersPage() {
-  await requirePageAdmin("customers:manage");
+  const admin = await requirePageAdmin("customers:manage");
 
   const customers = await prisma.user.findMany({
-    where: { roleType: "CUSTOMER" },
+    where: {
+      roleType: "CUSTOMER",
+      appointments: { some: { salonId: admin.salonId } },
+    },
     include: {
       customerProfile: true,
       appointments: {
+        where: { salonId: admin.salonId },
         select: { id: true, totalPaise: true, startAt: true, status: true },
         orderBy: { startAt: "desc" },
       },

@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { AppointmentStatus, PaymentProvider, PaymentStatus, PaymentType } from "@/generated/prisma/client";
-import { handleApiError, NotFoundError } from "@/lib/errors";
+import { handleApiError, NotFoundError, ValidationError } from "@/lib/errors";
 import { adminAppointmentActionSchema } from "@/lib/validations/admin";
 import { requireApiAdmin } from "@/server/auth/guards";
 import { prisma } from "@/server/db/prisma";
 import { recordAuditLog } from "@/server/services/audit.service";
 import { cancelCustomerAppointment, rescheduleAppointment } from "@/server/services/booking.service";
+import { assertSalonOwnership } from "@/server/tenant/resolve-salon";
 
 export async function PATCH(
   request: NextRequest,
@@ -21,6 +22,7 @@ export async function PATCH(
         appointmentId: id,
         actorUserId: admin.id,
         isAdmin: true,
+        adminSalonId: admin.salonId,
         reason: input.cancellationReason,
       });
       return NextResponse.json({ appointment: cancelled });
@@ -31,6 +33,7 @@ export async function PATCH(
         appointmentId: id,
         actorUserId: admin.id,
         isAdmin: true,
+        adminSalonId: admin.salonId,
         startAtIso: input.startAtIso,
         staffId: input.staffId,
       });
@@ -42,6 +45,18 @@ export async function PATCH(
       include: { payments: true },
     });
     if (!existing) throw new NotFoundError("Appointment", id);
+    assertSalonOwnership(existing.salonId, admin.salonId, "Appointment");
+
+    if (input.staffId) {
+      const targetStaff = await prisma.staff.findUnique({ where: { id: input.staffId } });
+      if (!targetStaff) throw new NotFoundError("Staff member", input.staffId);
+      assertSalonOwnership(targetStaff.salonId, admin.salonId, "Staff member");
+      if (targetStaff.segment !== existing.segment) {
+        throw new ValidationError(
+          `Cannot assign a ${targetStaff.segment} specialist to a ${existing.segment} booking`,
+        );
+      }
+    }
 
     if (input.markPaidAtSalon && existing.amountDuePaise > 0) {
       await prisma.$transaction(async (tx) => {
@@ -82,6 +97,7 @@ export async function PATCH(
       });
 
       await recordAuditLog({
+        salonId: admin.salonId,
         actorUserId: admin.id,
         action: "payment.collected_at_salon",
         entityType: "appointment",
@@ -98,6 +114,7 @@ export async function PATCH(
     }
 
     await recordAuditLog({
+      salonId: admin.salonId,
       actorUserId: admin.id,
       action: "appointment.updated",
       entityType: "appointment",

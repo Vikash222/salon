@@ -9,6 +9,7 @@ import { getRazorpayClient } from "@/server/integrations/razorpay";
 import { assertRateLimit } from "@/server/security/rate-limit";
 import { createTransactionalBooking } from "@/server/services/booking.service";
 import { createRazorpayOrderForAppointment } from "@/server/services/payment.service";
+import { resolveSalonForRequestOrThrow } from "@/server/tenant/resolve-salon";
 
 export async function GET() {
   try {
@@ -37,13 +38,16 @@ export async function POST(request: NextRequest) {
     assertRateLimit(`booking:create:${sessionUser?.id ?? ip}`, 15, 10 * 60 * 1000);
 
     const input = createBookingSchema.parse(await request.json());
+    const salon = await resolveSalonForRequestOrThrow();
 
-    // Fail fast if online payment selected without server Razorpay credentials
+    // Fail fast if online payment selected without server Razorpay credentials for this salon
     if (input.paymentMode !== "PAY_AT_SALON") {
-      await getRazorpayClient();
+      await getRazorpayClient(salon.id);
     }
 
     const { appointment } = await createTransactionalBooking({
+      salonId: salon.id,
+      segment: input.segment,
       actorUserId: sessionUser?.id ?? null,
       serviceIds: input.serviceIds,
       staffId: input.staffId,

@@ -3,8 +3,8 @@ import { v2 as cloudinary } from "cloudinary";
 import { ServiceUnavailableError } from "@/lib/errors";
 import { getEffectiveCloudinaryConfig } from "@/server/services/integration-config.service";
 
-async function ensureCloudinaryConfigured() {
-  const cfg = await getEffectiveCloudinaryConfig();
+async function ensureCloudinaryConfigured(salonId?: string) {
+  const cfg = await getEffectiveCloudinaryConfig(salonId);
   if (!cfg.isConfigured) {
     throw new ServiceUnavailableError(
       "Cloudinary is not configured. Set Cloudinary credentials in Admin Settings or .env.",
@@ -20,8 +20,8 @@ async function ensureCloudinaryConfigured() {
   return cfg;
 }
 
-export async function createCloudinarySignedUpload(folder = "salon") {
-  const cfg = await ensureCloudinaryConfigured();
+export async function createCloudinarySignedUpload(folder = "salon", salonId?: string) {
+  const cfg = await ensureCloudinaryConfigured(salonId);
   const timestamp = Math.floor(Date.now() / 1000);
   const signature = cloudinary.utils.api_sign_request({ timestamp, folder }, cfg.apiSecret);
   return {
@@ -35,7 +35,7 @@ export async function createCloudinarySignedUpload(folder = "salon") {
 
 export async function uploadBufferToCloudinary(
   buffer: Buffer,
-  options: { folder: string; publicId?: string },
+  options: { folder: string; publicId?: string; salonId?: string },
 ): Promise<{
   url: string;
   publicId: string;
@@ -43,7 +43,7 @@ export async function uploadBufferToCloudinary(
   height: number;
   bytes: number;
 }> {
-  await ensureCloudinaryConfigured();
+  await ensureCloudinaryConfigured(options.salonId);
   return new Promise((resolve, reject) => {
     const stream = cloudinary.uploader.upload_stream(
       {
@@ -69,7 +69,7 @@ export async function uploadBufferToCloudinary(
   });
 }
 
-export async function deleteFromCloudinary(publicId: string) {
-  await ensureCloudinaryConfigured();
+export async function deleteFromCloudinary(publicId: string, salonId?: string) {
+  await ensureCloudinaryConfigured(salonId);
   await cloudinary.uploader.destroy(publicId, { resource_type: "image" });
 }

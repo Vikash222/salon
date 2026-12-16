@@ -1,9 +1,10 @@
 "use client";
 
-import { CheckCircle2, CreditCard, ImageIcon, Mail, ShieldCheck, Store } from "lucide-react";
+import { CheckCircle2, CreditCard, ImageIcon, Mail, ShieldCheck, Store, Users } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
+import { BusinessExperienceCard } from "@/components/admin/business-experience-card";
 import { ImagePickerField } from "@/components/admin/image-picker-field";
 import { SecurityPanel } from "@/components/shared/security-panel";
 import { Badge } from "@/components/ui/badge";
@@ -13,6 +14,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import type { GenderExperienceItem, SalonBusinessTypeValue } from "@/lib/gender";
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
@@ -39,12 +41,20 @@ interface MaskedIntegrations {
     hasApiSecret: boolean;
     apiSecretMasked: string;
   };
+  google?: {
+    clientId: string;
+    hasClientSecret: boolean;
+    clientSecretMasked: string;
+  };
 }
 
 export function SettingsManagerClient({
   salon,
   socialLinks,
   integrations,
+  isSuperAdmin = false,
+  businessType = "UNISEX",
+  genderExperiences = [],
   defaultTab = "studio",
 }: {
   salon: {
@@ -75,7 +85,10 @@ export function SettingsManagerClient({
   };
   socialLinks: { instagram?: string; facebook?: string; youtube?: string; whatsapp?: string };
   integrations: MaskedIntegrations;
-  defaultTab?: "studio" | "integrations" | "security";
+  isSuperAdmin?: boolean;
+  businessType?: SalonBusinessTypeValue;
+  genderExperiences?: GenderExperienceItem[];
+  defaultTab?: "studio" | "experience" | "integrations" | "security";
 }) {
   const router = useRouter();
   const [form, setForm] = useState({
@@ -111,6 +124,10 @@ export function SettingsManagerClient({
     cloudName: integrations.cloudinary.cloudName,
     apiKey: integrations.cloudinary.apiKey,
     apiSecret: "",
+  });
+  const [googleAuth, setGoogleAuth] = useState({
+    clientId: integrations.google?.clientId ?? "",
+    clientSecret: "",
   });
   const [testEmailTo, setTestEmailTo] = useState(salon.email);
   const [saving, setSaving] = useState(false);
@@ -160,6 +177,10 @@ export function SettingsManagerClient({
             apiKey: cloud.apiKey,
             ...(cloud.apiSecret ? { apiSecret: cloud.apiSecret } : {}),
           },
+          google: {
+            clientId: googleAuth.clientId,
+            ...(googleAuth.clientSecret ? { clientSecret: googleAuth.clientSecret } : {}),
+          },
         }),
       });
       const data = await res.json();
@@ -170,6 +191,7 @@ export function SettingsManagerClient({
       setRzp((p) => ({ ...p, keySecret: "", webhookSecret: "" }));
       setSmtp((p) => ({ ...p, pass: "" }));
       setCloud((p) => ({ ...p, apiSecret: "" }));
+      setGoogleAuth((p) => ({ ...p, clientSecret: "" }));
       toast.success("Razorpay, Email & Cloudinary keys encrypted & saved");
       router.refresh();
     } finally {
@@ -198,9 +220,12 @@ export function SettingsManagerClient({
 
   return (
     <Tabs defaultValue={defaultTab} className="space-y-5">
-      <TabsList className="grid w-full max-w-xl grid-cols-3 rounded-xl">
+      <TabsList className="flex h-auto w-full max-w-3xl flex-wrap gap-1 rounded-xl p-1">
         <TabsTrigger value="studio" className="rounded-lg text-xs">
           <Store className="mr-1.5 size-3.5" /> Studio &amp; Booking
+        </TabsTrigger>
+        <TabsTrigger value="experience" className="rounded-lg text-xs">
+          <Users className="mr-1.5 size-3.5" /> Customer Experience
         </TabsTrigger>
         <TabsTrigger value="integrations" className="rounded-lg text-xs">
           <CreditCard className="mr-1.5 size-3.5" /> Razorpay &amp; Email Keys
@@ -209,6 +234,14 @@ export function SettingsManagerClient({
           <ShieldCheck className="mr-1.5 size-3.5" /> Password &amp; Sessions
         </TabsTrigger>
       </TabsList>
+
+      <TabsContent value="experience" className="space-y-5">
+        <BusinessExperienceCard
+          isSuperAdmin={isSuperAdmin}
+          initialBusinessType={businessType}
+          initialExperiences={genderExperiences}
+        />
+      </TabsContent>
 
       <TabsContent value="studio" className="space-y-5">
         <div className="app-card space-y-4 p-5">
@@ -481,6 +514,38 @@ export function SettingsManagerClient({
                 value={cloud.apiSecret}
                 onChange={(e) => setCloud((p) => ({ ...p, apiSecret: e.target.value }))}
                 placeholder={integrations.cloudinary.apiSecretMasked || "Enter API secret"}
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Google OAuth Vault */}
+        <div className="app-card space-y-4 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-base font-semibold">Google Sign-In (Continue with Google)</h2>
+            {integrations.google?.hasClientSecret ? (
+              <Badge variant="secondary" className="rounded-full text-[11px]">
+                Secret stored ({integrations.google.clientSecretMasked})
+              </Badge>
+            ) : null}
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1">
+              <Label>Google Client ID</Label>
+              <Input
+                value={googleAuth.clientId}
+                onChange={(e) => setGoogleAuth((p) => ({ ...p, clientId: e.target.value }))}
+                placeholder="xxx.apps.googleusercontent.com"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label>Google Client Secret</Label>
+              <Input
+                type="password"
+                value={googleAuth.clientSecret}
+                onChange={(e) => setGoogleAuth((p) => ({ ...p, clientSecret: e.target.value }))}
+                placeholder={integrations.google?.clientSecretMasked || "Enter client secret"}
               />
             </div>
           </div>

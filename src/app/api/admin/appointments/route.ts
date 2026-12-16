@@ -6,9 +6,10 @@ import { prisma } from "@/server/db/prisma";
 
 export async function GET(request: NextRequest) {
   try {
-    await requireApiAdmin("bookings:manage");
+    const admin = await requireApiAdmin("bookings:manage");
     const { searchParams } = request.nextUrl;
     const status = searchParams.get("status") as AppointmentStatus | null;
+    const segment = searchParams.get("segment") as "MEN" | "WOMEN" | null;
     const staffId = searchParams.get("staffId") || undefined;
     const q = searchParams.get("q")?.trim() || undefined;
     const from = searchParams.get("from");
@@ -16,7 +17,9 @@ export async function GET(request: NextRequest) {
 
     const appointments = await prisma.appointment.findMany({
       where: {
+        salonId: admin.salonId,
         ...(status ? { status } : {}),
+        ...(segment ? { segment } : {}),
         ...(staffId ? { staffId } : {}),
         ...(from || to
           ? {

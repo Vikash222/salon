@@ -5,6 +5,7 @@ import { Pool } from "pg";
 import {
   AppointmentStatus,
   DiscountType,
+  GenderSegment,
   MediaProvider,
   NotificationChannel,
   NotificationStatus,
@@ -14,6 +15,7 @@ import {
   PaymentStatus,
   PaymentType,
   PrismaClient,
+  SalonBusinessType,
   UserRoleType,
 } from "../src/generated/prisma/client";
 
@@ -109,6 +111,90 @@ async function main() {
     }
   }
 
+  const businessHours = {
+    "0": { isOpen: true, open: "10:00", close: "19:00" },
+    "1": { isOpen: true, open: "09:30", close: "20:30" },
+    "2": { isOpen: true, open: "09:30", close: "20:30" },
+    "3": { isOpen: true, open: "09:30", close: "20:30" },
+    "4": { isOpen: true, open: "09:30", close: "20:30" },
+    "5": { isOpen: true, open: "09:30", close: "21:00" },
+    "6": { isOpen: true, open: "09:00", close: "21:00" },
+  };
+
+  const salon = await prisma.salon.upsert({
+    where: { slug: "main" },
+    update: {
+      name: "Atelier Luxe Salon",
+      tagline: "Quiet luxury for hair, skin & modern rituals",
+      businessHours,
+    },
+    create: {
+      slug: "main",
+      businessType: SalonBusinessType.UNISEX,
+      name: "Atelier Luxe Salon",
+      tagline: "Quiet luxury for hair, skin & modern rituals",
+      description:
+        "A serene, appointment-first beauty studio crafted around precision hair artistry, clinical botanical facials, and calm sensory care.",
+      email: "concierge@atelierluxe.salon",
+      phone: "+91 80 4123 9800",
+      whatsapp: "+91 98450 01100",
+      addressLine1: "100 Feet Road, 12th Main, HAL 2nd Stage",
+      addressLine2: "Indiranagar",
+      city: "Bengaluru",
+      state: "Karnataka",
+      postalCode: "560038",
+      country: "India",
+      googleMapsUrl: "https://maps.google.com/?q=100+Feet+Road+Indiranagar+Bengaluru",
+      latitude: 12.9716,
+      longitude: 77.6412,
+      timezone: "Asia/Kolkata",
+      currency: "INR",
+      slotIntervalMin: 15,
+      bookingBufferMin: 10,
+      advanceBookingDays: 30,
+      minCancelHours: 4,
+      allowAdvancePayment: true,
+      advancePaymentPercent: 30,
+      allowPayAtSalon: true,
+      businessHours,
+      logoUrl: "/icons/icon-192x192.png",
+      primaryColor: "#1C1917",
+      accentColor: "#B45309",
+    },
+  });
+
+  // Seed independent MEN and WOMEN experiences (preserve existing admin toggles on re-seed)
+  const genderExperiencesInput = [
+    {
+      segment: GenderSegment.MEN,
+      title: "MEN",
+      subtitle: "Haircut, Beard, Grooming & More",
+      description:
+        "Tailored taper cuts, hot-towel beard sculpting, charcoal detox facials, and scalp reset therapies.",
+      imageUrl: "/images/salon/gender-men.png",
+      isEnabled: true,
+      sortOrder: 1,
+    },
+    {
+      segment: GenderSegment.WOMEN,
+      title: "WOMEN",
+      subtitle: "Hair, Beauty, Makeup & More",
+      description:
+        "Editorial hair artistry, luminous balayage, clinical botanical facials, and BIAB nail craft.",
+      imageUrl: "/images/salon/gender-women.png",
+      isEnabled: true,
+      sortOrder: 2,
+    },
+  ];
+
+  for (const exp of genderExperiencesInput) {
+    await prisma.genderExperience.upsert({
+      where: { salonId_segment: { salonId: salon.id, segment: exp.segment } },
+      update: {},
+      create: { ...exp, salonId: salon.id },
+    });
+  }
+
   const adminUser = await prisma.user.upsert({
     where: { email: "admin@atelierluxe.salon" },
     update: { name: "Riya Deshmukh", roleType: UserRoleType.ADMIN, isActive: true },
@@ -124,8 +210,9 @@ async function main() {
 
   await prisma.adminUser.upsert({
     where: { userId: adminUser.id },
-    update: { roleId: superAdminRole.id, title: "Founder & Creative Director" },
+    update: { salonId: salon.id, roleId: superAdminRole.id, title: "Founder & Creative Director" },
     create: {
+      salonId: salon.id,
       userId: adminUser.id,
       roleId: superAdminRole.id,
       title: "Founder & Creative Director",
@@ -147,8 +234,9 @@ async function main() {
 
   await prisma.adminUser.upsert({
     where: { userId: deskUser.id },
-    update: { roleId: receptionistRole.id, title: "Concierge Lead" },
+    update: { salonId: salon.id, roleId: receptionistRole.id, title: "Concierge Lead" },
     create: {
+      salonId: salon.id,
       userId: deskUser.id,
       roleId: receptionistRole.id,
       title: "Concierge Lead",
@@ -201,59 +289,9 @@ async function main() {
     },
   });
 
-  const businessHours = {
-    "0": { isOpen: true, open: "10:00", close: "19:00" },
-    "1": { isOpen: true, open: "09:30", close: "20:30" },
-    "2": { isOpen: true, open: "09:30", close: "20:30" },
-    "3": { isOpen: true, open: "09:30", close: "20:30" },
-    "4": { isOpen: true, open: "09:30", close: "20:30" },
-    "5": { isOpen: true, open: "09:30", close: "21:00" },
-    "6": { isOpen: true, open: "09:00", close: "21:00" },
-  };
-
-  const salon = await prisma.salon.upsert({
-    where: { slug: "main" },
-    update: {
-      name: "Atelier Luxe Salon",
-      tagline: "Quiet luxury for hair, skin & modern rituals",
-      businessHours,
-    },
-    create: {
-      slug: "main",
-      name: "Atelier Luxe Salon",
-      tagline: "Quiet luxury for hair, skin & modern rituals",
-      description:
-        "A serene, appointment-first beauty studio crafted around precision hair artistry, clinical botanical facials, and calm sensory care.",
-      email: "concierge@atelierluxe.salon",
-      phone: "+91 80 4123 9800",
-      whatsapp: "+91 98450 01100",
-      addressLine1: "100 Feet Road, 12th Main, HAL 2nd Stage",
-      addressLine2: "Indiranagar",
-      city: "Bengaluru",
-      state: "Karnataka",
-      postalCode: "560038",
-      country: "India",
-      googleMapsUrl: "https://maps.google.com/?q=100+Feet+Road+Indiranagar+Bengaluru",
-      latitude: 12.9716,
-      longitude: 77.6412,
-      timezone: "Asia/Kolkata",
-      currency: "INR",
-      slotIntervalMin: 15,
-      bookingBufferMin: 10,
-      advanceBookingDays: 30,
-      minCancelHours: 4,
-      allowAdvancePayment: true,
-      advancePaymentPercent: 30,
-      allowPayAtSalon: true,
-      businessHours,
-      logoUrl: "/icons/icon-192x192.png",
-      primaryColor: "#1C1917",
-      accentColor: "#B45309",
-    },
-  });
-
   const categoriesInput = [
     {
+      segment: GenderSegment.WOMEN,
       slug: "hair-artistry",
       name: "Hair Artistry",
       description: "Bespoke cuts, glossing, and signature dimensional color.",
@@ -261,6 +299,7 @@ async function main() {
       sortOrder: 1,
     },
     {
+      segment: GenderSegment.WOMEN,
       slug: "skin-facials",
       name: "Skin & Facials",
       description: "Barrier-restoring clinical facials and lymphatic sculpting.",
@@ -268,6 +307,7 @@ async function main() {
       sortOrder: 2,
     },
     {
+      segment: GenderSegment.WOMEN,
       slug: "nails-hands",
       name: "Nails & Hands",
       description: "Clean-cuticle BIAB gel care and minimalist nail artistry.",
@@ -275,18 +315,43 @@ async function main() {
       sortOrder: 3,
     },
     {
+      segment: GenderSegment.WOMEN,
       slug: "scalp-rituals",
       name: "Scalp & Rituals",
       description: "Japanese-inspired head spa and keratin restoration.",
       imageUrl: "/images/salon/hero-interior.png",
       sortOrder: 4,
     },
+    {
+      segment: GenderSegment.MEN,
+      slug: "men-hair-beard",
+      name: "Haircut & Beard",
+      description: "Tailored fades, scissor cuts, and hot-towel beard sculpting.",
+      imageUrl: "/images/salon/service-men-grooming.png",
+      sortOrder: 5,
+    },
+    {
+      segment: GenderSegment.MEN,
+      slug: "men-skin-grooming",
+      name: "Men's Skin & Facials",
+      description: "Deep charcoal detox and hydration therapies engineered for men's skin.",
+      imageUrl: "/images/salon/gender-men.png",
+      sortOrder: 6,
+    },
+    {
+      segment: GenderSegment.MEN,
+      slug: "men-scalp-therapy",
+      name: "Scalp & Head Massage",
+      description: "Cooling menthol scalp detox and stress-relief neck & shoulder therapy.",
+      imageUrl: "/images/salon/hero-interior.png",
+      sortOrder: 7,
+    },
   ];
 
   const categories: Record<string, string> = {};
   for (const cat of categoriesInput) {
     const created = await prisma.serviceCategory.upsert({
-      where: { slug: cat.slug },
+      where: { salonId_slug: { salonId: salon.id, slug: cat.slug } },
       update: { ...cat, salonId: salon.id },
       create: { ...cat, salonId: salon.id },
     });
@@ -295,6 +360,7 @@ async function main() {
 
   const servicesInput = [
     {
+      segment: GenderSegment.WOMEN,
       slug: "signature-atelier-haircut-blowout",
       categorySlug: "hair-artistry",
       name: "Signature Atelier Cut & Blowout",
@@ -311,6 +377,7 @@ async function main() {
       sortOrder: 1,
     },
     {
+      segment: GenderSegment.WOMEN,
       slug: "luminous-balayage-gloss",
       categorySlug: "hair-artistry",
       name: "Luminous Balayage & Bond Gloss",
@@ -327,6 +394,7 @@ async function main() {
       sortOrder: 2,
     },
     {
+      segment: GenderSegment.WOMEN,
       slug: "keratin-silk-infusion",
       categorySlug: "hair-artistry",
       name: "Keratin Silk Infusion",
@@ -343,6 +411,7 @@ async function main() {
       sortOrder: 3,
     },
     {
+      segment: GenderSegment.WOMEN,
       slug: "glass-skin-hydra-sculpt",
       categorySlug: "skin-facials",
       name: "Glass-Skin Hydra Sculpt Facial",
@@ -359,6 +428,7 @@ async function main() {
       sortOrder: 4,
     },
     {
+      segment: GenderSegment.WOMEN,
       slug: "calm-barrier-botanical-facial",
       categorySlug: "skin-facials",
       name: "Calm Barrier Botanical Facial",
@@ -375,6 +445,7 @@ async function main() {
       sortOrder: 5,
     },
     {
+      segment: GenderSegment.WOMEN,
       slug: "biab-architectural-manicure",
       categorySlug: "nails-hands",
       name: "BIAB Architectural Gel Manicure",
@@ -391,6 +462,7 @@ async function main() {
       sortOrder: 6,
     },
     {
+      segment: GenderSegment.WOMEN,
       slug: "spa-pedicure-ritual",
       categorySlug: "nails-hands",
       name: "Mineral Stone Spa Pedicure",
@@ -407,6 +479,7 @@ async function main() {
       sortOrder: 7,
     },
     {
+      segment: GenderSegment.WOMEN,
       slug: "japanese-mist-head-spa",
       categorySlug: "scalp-rituals",
       name: "Japanese Mist Head Spa",
@@ -422,13 +495,81 @@ async function main() {
       isPopular: true,
       sortOrder: 8,
     },
+    {
+      segment: GenderSegment.MEN,
+      slug: "men-executive-taper-haircut",
+      categorySlug: "men-hair-beard",
+      name: "Executive Taper & Style Cut",
+      shortDesc: "Tailored shear & fade cut, cooling wash, and matte finish styling.",
+      description:
+        "Precision men's haircut tailored to head shape and growth pattern, paired with an invigorating peppermint scalp cleanse and textured matte styling.",
+      durationMin: 45,
+      bufferAfterMin: 10,
+      pricePaise: 95000,
+      discountPricePaise: 79900,
+      imageUrl: "/images/salon/service-men-grooming.png",
+      isFeatured: true,
+      isPopular: true,
+      sortOrder: 9,
+    },
+    {
+      segment: GenderSegment.MEN,
+      slug: "men-signature-beard-sculpt",
+      categorySlug: "men-hair-beard",
+      name: "Signature Beard Sculpt & Hot Towel",
+      shortDesc: "Straight-razor cheek lines, cedarwood oil, and triple hot-towel steam.",
+      description:
+        "Architectural beard shaping with balanced fading, soothing eucalyptus hot towels, straight-razor detailing, and organic sandalwood conditioning balm.",
+      durationMin: 30,
+      bufferAfterMin: 10,
+      pricePaise: 65000,
+      discountPricePaise: 54900,
+      imageUrl: "/images/salon/gender-men.png",
+      isFeatured: true,
+      isPopular: true,
+      sortOrder: 10,
+    },
+    {
+      segment: GenderSegment.MEN,
+      slug: "men-charcoal-detox-facial",
+      categorySlug: "men-skin-grooming",
+      name: "Charcoal Detox Grooming Facial",
+      shortDesc: "Pore-refining bamboo charcoal peel, ultrasonic clean, and matte hydration.",
+      description:
+        "Formulated for thicker skin and razor irritation—clears congestion, calms post-shave redness, and restores balanced matte moisture.",
+      durationMin: 60,
+      bufferAfterMin: 10,
+      pricePaise: 240000,
+      discountPricePaise: 199900,
+      imageUrl: "/images/salon/service-facial.png",
+      isFeatured: true,
+      isPopular: false,
+      sortOrder: 11,
+    },
+    {
+      segment: GenderSegment.MEN,
+      slug: "men-scalp-reset-ritual",
+      categorySlug: "men-scalp-therapy",
+      name: "Men's Scalp Reset & Strength Therapy",
+      shortDesc: "Micro-mist detox, deep tension massage, and rosemary peptide serum.",
+      description:
+        "Relieves stress and product buildup with exfoliating clay, warm mist hydration, and stimulating acupressure massage.",
+      durationMin: 45,
+      bufferAfterMin: 10,
+      pricePaise: 175000,
+      discountPricePaise: null,
+      imageUrl: "/images/salon/hero-interior.png",
+      isFeatured: false,
+      isPopular: true,
+      sortOrder: 12,
+    },
   ];
 
   const servicesMap: Record<string, string> = {};
   for (const svc of servicesInput) {
     const { categorySlug, ...rest } = svc;
     const created = await prisma.service.upsert({
-      where: { slug: svc.slug },
+      where: { salonId_slug: { salonId: salon.id, slug: svc.slug } },
       update: {
         ...rest,
         salonId: salon.id,
@@ -445,6 +586,7 @@ async function main() {
 
   const staffInput = [
     {
+      segment: GenderSegment.WOMEN,
       slug: "aarav-mehta",
       name: "Aarav Mehta",
       title: "Creative Hair Director",
@@ -458,28 +600,30 @@ async function main() {
         "signature-atelier-haircut-blowout",
         "luminous-balayage-gloss",
         "keratin-silk-infusion",
-      ],
-      offDay: 1, // Monday off
-    },
-    {
-      slug: "kabir-malhotra",
-      name: "Kabir Malhotra",
-      title: "Master Colorist & Scalp Specialist",
-      specialty: "Dimensional Balayage & Head Spa",
-      bio: "Specializes in low-maintenance lived-in color and Japanese scalp diagnostics.",
-      avatarUrl: "/images/salon/hero-interior.png",
-      experienceYears: 8,
-      rating: 4.8,
-      sortOrder: 2,
-      serviceSlugs: [
-        "signature-atelier-haircut-blowout",
-        "luminous-balayage-gloss",
-        "keratin-silk-infusion",
         "japanese-mist-head-spa",
       ],
-      offDay: 2, // Tuesday off
+      offDay: 1,
     },
     {
+      segment: GenderSegment.MEN,
+      slug: "kabir-malhotra",
+      name: "Kabir Malhotra",
+      title: "Master Grooming & Scalp Director",
+      specialty: "Executive Tapers & Scalp Therapy",
+      bio: "8 years specializing in architectural men's haircuts, hot-towel rituals, and scalp care.",
+      avatarUrl: "/images/salon/gender-men.png",
+      experienceYears: 8,
+      rating: 4.9,
+      sortOrder: 2,
+      serviceSlugs: [
+        "men-executive-taper-haircut",
+        "men-signature-beard-sculpt",
+        "men-scalp-reset-ritual",
+      ],
+      offDay: 2,
+    },
+    {
+      segment: GenderSegment.WOMEN,
       slug: "meera-nair",
       name: "Meera Nair",
       title: "Lead Dermal Aesthetician",
@@ -497,6 +641,7 @@ async function main() {
       offDay: 3,
     },
     {
+      segment: GenderSegment.WOMEN,
       slug: "sana-kapoor",
       name: "Sana Kapoor",
       title: "Senior Nail & Hand Artist",
@@ -509,17 +654,41 @@ async function main() {
       serviceSlugs: ["biab-architectural-manicure", "spa-pedicure-ritual"],
       offDay: 0,
     },
+    {
+      segment: GenderSegment.MEN,
+      slug: "vikram-rathore",
+      name: "Vikram Rathore",
+      title: "Senior Men's Barber & Skin Specialist",
+      specialty: "Skin Fades, Beard Craft & Charcoal Facials",
+      bio: "Trained in London barbering craft with expertise in men's skin detoxification.",
+      avatarUrl: "/images/salon/service-men-grooming.png",
+      experienceYears: 7,
+      rating: 4.8,
+      sortOrder: 5,
+      serviceSlugs: [
+        "men-executive-taper-haircut",
+        "men-signature-beard-sculpt",
+        "men-charcoal-detox-facial",
+        "men-scalp-reset-ritual",
+      ],
+      offDay: 1,
+    },
   ];
 
   const staffMap: Record<string, string> = {};
   for (const s of staffInput) {
     const { serviceSlugs, offDay, ...staffData } = s;
     const member = await prisma.staff.upsert({
-      where: { slug: s.slug },
+      where: { salonId_slug: { salonId: salon.id, slug: s.slug } },
       update: { ...staffData, salonId: salon.id },
       create: { ...staffData, salonId: salon.id },
     });
     staffMap[s.slug] = member.id;
+
+    // Remove any stale cross-segment service links on re-seed so Men & Women stay isolated
+    await prisma.staffService.deleteMany({
+      where: { staffId: member.id, service: { segment: { not: s.segment } } },
+    });
 
     for (const slug of serviceSlugs) {
       await prisma.staffService.upsert({
@@ -580,13 +749,14 @@ async function main() {
 
   // Coupons
   await prisma.coupon.upsert({
-    where: { code: "WELCOME15" },
-    update: { isActive: true },
+    where: { salonId_code: { salonId: salon.id, code: "WELCOME15" } },
+    update: { isActive: true, segment: GenderSegment.WOMEN },
     create: {
       salonId: salon.id,
+      segment: GenderSegment.WOMEN,
       code: "WELCOME15",
-      title: "First Visit Privilege",
-      description: "15% off your first booking up to ₹500.",
+      title: "First Visit Women's Privilege",
+      description: "15% off your first women's ritual booking up to ₹500.",
       discountType: DiscountType.PERCENT,
       discountValue: 15,
       minOrderPaise: 100000,
@@ -597,17 +767,53 @@ async function main() {
   });
 
   await prisma.coupon.upsert({
-    where: { code: "GLOW300" },
-    update: { isActive: true },
+    where: { salonId_code: { salonId: salon.id, code: "GLOW300" } },
+    update: { isActive: true, segment: GenderSegment.WOMEN },
     create: {
       salonId: salon.id,
+      segment: GenderSegment.WOMEN,
       code: "GLOW300",
       title: "Botanical Glow Credit",
-      description: "Flat ₹300 off any skin or ritual booking above ₹2,000.",
+      description: "Flat ₹300 off women's skin or ritual bookings above ₹2,000.",
       discountType: DiscountType.FLAT,
       discountValue: 30000,
       minOrderPaise: 200000,
       usageLimit: 200,
+      isActive: true,
+    },
+  });
+
+  await prisma.coupon.upsert({
+    where: { salonId_code: { salonId: salon.id, code: "GENT15" } },
+    update: { isActive: true, segment: GenderSegment.MEN },
+    create: {
+      salonId: salon.id,
+      segment: GenderSegment.MEN,
+      code: "GENT15",
+      title: "Men's Grooming Privilege",
+      description: "15% off men's haircut, beard & grooming bookings above ₹700.",
+      discountType: DiscountType.PERCENT,
+      discountValue: 15,
+      minOrderPaise: 70000,
+      maxDiscountPaise: 40000,
+      usageLimit: 500,
+      isActive: true,
+    },
+  });
+
+  await prisma.coupon.upsert({
+    where: { salonId_code: { salonId: salon.id, code: "GROOM250" } },
+    update: { isActive: true, segment: GenderSegment.MEN },
+    create: {
+      salonId: salon.id,
+      segment: GenderSegment.MEN,
+      code: "GROOM250",
+      title: "Men's Detox & Scalp Credit",
+      description: "Flat ₹250 off men's grooming orders above ₹1,500.",
+      discountType: DiscountType.FLAT,
+      discountValue: 25000,
+      minOrderPaise: 150000,
+      usageLimit: 250,
       isActive: true,
     },
   });
@@ -629,11 +835,12 @@ async function main() {
   const pastBufferEnd = new Date(pastEnd.getTime() + 10 * 60 * 1000);
 
   const pastAppt = await prisma.appointment.upsert({
-    where: { bookingCode: "SLN-2026-1001" },
+    where: { salonId_bookingCode: { salonId: salon.id, bookingCode: "SLN-2026-1001" } },
     update: {},
     create: {
       bookingCode: "SLN-2026-1001",
       salonId: salon.id,
+      segment: GenderSegment.WOMEN,
       customerId: customerOne.id,
       staffId: staffMap["meera-nair"],
       customerName: customerOne.name,
@@ -674,11 +881,12 @@ async function main() {
   });
 
   await prisma.appointment.upsert({
-    where: { bookingCode: "SLN-2026-1002" },
+    where: { salonId_bookingCode: { salonId: salon.id, bookingCode: "SLN-2026-1002" } },
     update: {},
     create: {
       bookingCode: "SLN-2026-1002",
       salonId: salon.id,
+      segment: GenderSegment.WOMEN,
       customerId: customerOne.id,
       staffId: staffMap["aarav-mehta"],
       customerName: customerOne.name,
@@ -712,6 +920,51 @@ async function main() {
           amountPaise: 150000,
           currency: "INR",
           receiptNumber: "RCPT-2026-1002",
+        },
+      },
+    },
+  });
+
+  await prisma.appointment.upsert({
+    where: { salonId_bookingCode: { salonId: salon.id, bookingCode: "SLN-2026-1003" } },
+    update: {},
+    create: {
+      bookingCode: "SLN-2026-1003",
+      salonId: salon.id,
+      segment: GenderSegment.MEN,
+      customerId: customerTwo.id,
+      staffId: staffMap["vikram-rathore"],
+      customerName: customerTwo.name,
+      customerEmail: customerTwo.email,
+      customerPhone: customerTwo.phone ?? "+919900112244",
+      startAt: new Date(tomorrow.getTime() + 90 * 60 * 1000),
+      endAt: new Date(tomorrow.getTime() + 135 * 60 * 1000),
+      bufferEndAt: new Date(tomorrow.getTime() + 145 * 60 * 1000),
+      timezone: "Asia/Kolkata",
+      status: AppointmentStatus.CONFIRMED,
+      paymentMode: PaymentMode.PAY_AT_SALON,
+      subtotalPaise: 79900,
+      discountPaise: 0,
+      totalPaise: 79900,
+      amountPaidPaise: 0,
+      amountDuePaise: 79900,
+      services: {
+        create: {
+          serviceId: servicesMap["men-executive-taper-haircut"],
+          serviceName: "Executive Taper & Style Cut",
+          durationMin: 45,
+          pricePaise: 95000,
+          discountPricePaise: 79900,
+        },
+      },
+      payments: {
+        create: {
+          provider: PaymentProvider.SALON_CASH,
+          paymentType: PaymentType.FULL,
+          status: PaymentStatus.PENDING,
+          amountPaise: 79900,
+          currency: "INR",
+          receiptNumber: "RCPT-2026-1003",
         },
       },
     },
@@ -865,19 +1118,20 @@ async function main() {
 
   for (const page of cmsPagesData) {
     await prisma.cmsPage.upsert({
-      where: { slug: page.slug },
-      update: page,
-      create: page,
+      where: { salonId_slug: { salonId: salon.id, slug: page.slug } },
+      update: { ...page, salonId: salon.id },
+      create: { ...page, salonId: salon.id },
     });
   }
 
   const homeSections = [
     {
       pageSlug: "home",
+      segment: null,
       key: "hero",
       title: "Effortless rituals, booked in seconds.",
       subtitle:
-        "Precision hair artistry, clinical botanical skin care, and serene BIAB nail craft — with live stylist slots.",
+        "Precision hair artistry, clinical botanical skin care, and tailored grooming — with live stylist slots.",
       badge: "Indiranagar • Bengaluru",
       ctaText: "Book Appointment",
       ctaHref: "/book",
@@ -887,18 +1141,33 @@ async function main() {
     },
     {
       pageSlug: "home",
+      segment: GenderSegment.WOMEN,
       key: "special_offer",
-      title: "15% off your first ritual",
-      subtitle: "Use code WELCOME15 during checkout on any booking above ₹1,000.",
-      badge: "Limited Privilege",
+      title: "15% off your first women's ritual",
+      subtitle: "Use code WELCOME15 during checkout on any women's booking above ₹1,000.",
+      badge: "Women's Privilege",
       ctaText: "Claim & Book",
-      ctaHref: "/book",
+      ctaHref: "/book?gender=women",
       imageUrl: "/images/salon/service-facial.png",
       sortOrder: 2,
       data: { couponCode: "WELCOME15" },
     },
     {
       pageSlug: "home",
+      segment: GenderSegment.MEN,
+      key: "special_offer_men",
+      title: "15% off your first men's grooming session",
+      subtitle: "Use code GENT15 during checkout on haircuts, beard sculpts & detox facials above ₹700.",
+      badge: "Men's Privilege",
+      ctaText: "Claim & Book",
+      ctaHref: "/book?gender=men",
+      imageUrl: "/images/salon/service-men-grooming.png",
+      sortOrder: 3,
+      data: { couponCode: "GENT15" },
+    },
+    {
+      pageSlug: "home",
+      segment: null,
       key: "gallery",
       title: "Inside the Studio",
       subtitle: "Warm limestone, daylight stations, and calm private treatment suites.",
@@ -906,11 +1175,11 @@ async function main() {
       ctaText: "Book a Visit",
       ctaHref: "/book",
       imageUrl: "/images/salon/hero-interior.png",
-      sortOrder: 3,
+      sortOrder: 4,
       data: {
         images: [
           { url: "/images/salon/hero-interior.png", caption: "Main Styling Suite" },
-          { url: "/images/salon/service-hair.png", caption: "Editorial Hair Artistry" },
+          { url: "/images/salon/gender-men.png", caption: "Private Men's Lounge" },
           { url: "/images/salon/service-facial.png", caption: "Botanical Skin Bar" },
           { url: "/images/salon/service-nails.png", caption: "Minimalist Nail Lounge" },
         ],
@@ -920,9 +1189,11 @@ async function main() {
 
   for (const sec of homeSections) {
     await prisma.cmsSection.upsert({
-      where: { pageSlug_key: { pageSlug: sec.pageSlug, key: sec.key } },
-      update: sec,
-      create: sec,
+      where: {
+        salonId_pageSlug_key: { salonId: salon.id, pageSlug: sec.pageSlug, key: sec.key },
+      },
+      update: { ...sec, salonId: salon.id },
+      create: { ...sec, salonId: salon.id },
     });
   }
 
@@ -934,6 +1205,24 @@ async function main() {
       folder: "studio",
       url: "/images/salon/hero-interior.png",
       publicId: "local-hero-interior",
+      provider: MediaProvider.LOCAL,
+      mimeType: "image/png",
+    },
+    {
+      title: "Men's Grooming Suite",
+      altText: "Modern men's salon suite with leather barber chair",
+      folder: "studio",
+      url: "/images/salon/gender-men.png",
+      publicId: "local-gender-men",
+      provider: MediaProvider.LOCAL,
+      mimeType: "image/png",
+    },
+    {
+      title: "Men's Precision Cut & Beard",
+      altText: "Men's haircut and beard grooming",
+      folder: "services",
+      url: "/images/salon/service-men-grooming.png",
+      publicId: "local-service-men-grooming",
       provider: MediaProvider.LOCAL,
       mimeType: "image/png",
     },
@@ -968,9 +1257,9 @@ async function main() {
 
   for (const item of mediaSeed) {
     await prisma.media.upsert({
-      where: { publicId: item.publicId },
-      update: item,
-      create: { ...item, createdById: adminUser.id },
+      where: { salonId_publicId: { salonId: salon.id, publicId: item.publicId } },
+      update: { ...item, salonId: salon.id },
+      create: { ...item, salonId: salon.id, createdById: adminUser.id },
     });
   }
 
@@ -999,7 +1288,7 @@ async function main() {
       value: {
         titleTemplate: "%s | Atelier Luxe Salon",
         defaultDescription:
-          "Book luxury hair, skin, and nail appointments online with real-time slot availability.",
+          "Book luxury hair, skin, grooming, and nail appointments online with real-time slot availability.",
       },
     },
     {
@@ -1015,9 +1304,9 @@ async function main() {
 
   for (const setting of settingsSeed) {
     await prisma.setting.upsert({
-      where: { key: setting.key },
+      where: { salonId_key: { salonId: salon.id, key: setting.key } },
       update: { value: setting.value },
-      create: setting,
+      create: { ...setting, salonId: salon.id },
     });
   }
 
@@ -1026,6 +1315,7 @@ async function main() {
   if (existingNotifs === 0) {
     await prisma.notification.create({
       data: {
+        salonId: salon.id,
         userId: customerOne.id,
         channel: NotificationChannel.IN_APP,
         type: NotificationType.BOOKING_CONFIRMED,

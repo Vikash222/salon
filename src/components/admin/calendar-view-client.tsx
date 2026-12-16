@@ -2,22 +2,25 @@
 
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useMemo, useState } from "react";
+import { SegmentFilterPills } from "@/components/admin/segment-filter-pills";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { formatPrice, formatTimeInZone } from "@/lib/format";
+import type { GenderSegmentType, SalonBusinessTypeValue } from "@/lib/gender";
 
 export interface CalendarAppointment {
   id: string;
   bookingCode: string;
+  segment: GenderSegmentType;
   customerName: string;
   status: string;
   startAt: string;
   endAt: string;
   timezone: string;
   totalPaise: number;
-  staff: { id: string; name: string };
+  staff: { id: string; name: string; segment: GenderSegmentType };
   services: Array<{ serviceName: string }>;
 }
 
@@ -33,18 +36,24 @@ function dateKey(d: Date, tz = "Asia/Kolkata") {
 export function CalendarViewClient({
   appointments,
   staffList,
+  businessType = "UNISEX",
 }: {
   appointments: CalendarAppointment[];
-  staffList: Array<{ id: string; name: string }>;
+  staffList: Array<{ id: string; name: string; segment: GenderSegmentType }>;
+  businessType?: SalonBusinessTypeValue;
 }) {
   const [view, setView] = useState<"daily" | "weekly" | "monthly">("weekly");
   const [staffFilter, setStaffFilter] = useState("all");
+  const [segmentFilter, setSegmentFilter] = useState<"ALL" | GenderSegmentType>("ALL");
   const [anchorDate, setAnchorDate] = useState(() => new Date());
 
   const filtered = useMemo(
     () =>
-      appointments.filter((a) => (staffFilter === "all" ? true : a.staff.id === staffFilter)),
-    [appointments, staffFilter],
+      appointments.filter((a) => {
+        if (segmentFilter !== "ALL" && a.segment !== segmentFilter) return false;
+        return staffFilter === "all" ? true : a.staff.id === staffFilter;
+      }),
+    [appointments, staffFilter, segmentFilter],
   );
 
   const visibleDays = useMemo(() => {
@@ -95,17 +104,27 @@ export function CalendarViewClient({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <SegmentFilterPills
+            value={segmentFilter}
+            onChange={(next) => {
+              setSegmentFilter(next);
+              setStaffFilter("all");
+            }}
+            businessType={businessType}
+          />
           <Select value={staffFilter} onValueChange={setStaffFilter}>
             <SelectTrigger className="w-44 bg-card text-xs">
               <SelectValue placeholder="All Specialists" />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All Specialists</SelectItem>
-              {staffList.map((s) => (
-                <SelectItem key={s.id} value={s.id}>
-                  {s.name}
-                </SelectItem>
-              ))}
+              {staffList
+                .filter((s) => segmentFilter === "ALL" || s.segment === segmentFilter)
+                .map((s) => (
+                  <SelectItem key={s.id} value={s.id}>
+                    {s.name}
+                  </SelectItem>
+                ))}
             </SelectContent>
           </Select>
 
@@ -152,9 +171,14 @@ export function CalendarViewClient({
                     >
                       <div className="flex items-center justify-between font-mono font-semibold">
                         <span>{formatTimeInZone(appt.startAt, appt.timezone)}</span>
-                        <Badge variant="secondary" className="h-4 px-1.5 text-[9px]">
-                          {appt.status}
-                        </Badge>
+                        <div className="flex items-center gap-1">
+                          <Badge variant="outline" className="h-4 px-1 text-[8px]">
+                            {appt.segment}
+                          </Badge>
+                          <Badge variant="secondary" className="h-4 px-1.5 text-[9px]">
+                            {appt.status}
+                          </Badge>
+                        </div>
                       </div>
                       <p className="mt-0.5 truncate font-medium">{appt.customerName}</p>
                       <p className="truncate text-muted-foreground">

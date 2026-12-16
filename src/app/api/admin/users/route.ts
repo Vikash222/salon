@@ -6,12 +6,14 @@ import { hashSecret } from "@/server/auth/password";
 import { requireApiAdmin } from "@/server/auth/guards";
 import { prisma } from "@/server/db/prisma";
 import { recordAuditLog } from "@/server/services/audit.service";
+import { assertSalonOwnership } from "@/server/tenant/resolve-salon";
 
 export async function GET() {
   try {
-    await requireApiAdmin("users:manage");
+    const actor = await requireApiAdmin("users:manage");
     const [admins, roles] = await Promise.all([
       prisma.adminUser.findMany({
+        where: { salonId: actor.salonId },
         include: {
           user: { select: { id: true, name: true, email: true, phone: true, isActive: true, createdAt: true } },
           role: true,
@@ -56,6 +58,7 @@ export async function POST(request: NextRequest) {
         emailVerifiedAt: new Date(),
         adminUser: {
           create: {
+            salonId: actor.salonId,
             roleId: input.roleId,
             title: input.title,
           },
@@ -65,6 +68,7 @@ export async function POST(request: NextRequest) {
     });
 
     await recordAuditLog({
+      salonId: actor.salonId,
       actorUserId: actor.id,
       action: "admin_user.created",
       entityType: "user",
@@ -94,6 +98,7 @@ export async function PATCH(request: NextRequest) {
     if (!target) {
       return NextResponse.json({ error: { code: "NOT_FOUND", message: "Admin user not found" } }, { status: 404 });
     }
+    assertSalonOwnership(target.salonId, actor.salonId, "Admin user");
 
     if (input.roleId || input.title) {
       await prisma.adminUser.update({
@@ -113,6 +118,7 @@ export async function PATCH(request: NextRequest) {
     }
 
     await recordAuditLog({
+      salonId: actor.salonId,
       actorUserId: actor.id,
       action: "admin_user.updated",
       entityType: "admin_user",

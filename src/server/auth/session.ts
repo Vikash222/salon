@@ -16,6 +16,7 @@ export interface SessionUser {
   phone: string | null;
   avatarUrl: string | null;
   roleType: UserRoleType;
+  salonId: string | null;
   adminRoleName: string | null;
   permissions: string[];
 }
@@ -107,6 +108,7 @@ export async function getSessionUser(): Promise<SessionUser | null> {
     phone: session.user.phone,
     avatarUrl: session.user.avatarUrl,
     roleType: session.user.roleType,
+    salonId: adminUser?.salonId ?? null,
     adminRoleName: adminUser?.role.name ?? null,
     permissions: adminUser?.role.permissions.map((rp) => rp.permission.key) ?? [],
   };

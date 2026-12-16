@@ -1,22 +1,28 @@
 import { CalendarViewClient } from "@/components/admin/calendar-view-client";
+import type { SalonBusinessTypeValue } from "@/lib/gender";
 import { requirePageAdmin } from "@/server/auth/guards";
 import { prisma } from "@/server/db/prisma";
 
 export default async function AdminCalendarPage() {
-  await requirePageAdmin("bookings:manage");
+  const admin = await requirePageAdmin("bookings:manage");
 
-  const [appointments, staff] = await Promise.all([
+  const [salon, appointments, staff] = await Promise.all([
+    prisma.salon.findUnique({
+      where: { id: admin.salonId },
+      select: { businessType: true },
+    }),
     prisma.appointment.findMany({
+      where: { salonId: admin.salonId },
       include: {
-        staff: { select: { id: true, name: true } },
+        staff: { select: { id: true, name: true, segment: true } },
         services: { select: { serviceName: true } },
       },
       orderBy: { startAt: "asc" },
       take: 300,
     }),
     prisma.staff.findMany({
-      where: { isActive: true },
-      select: { id: true, name: true },
+      where: { salonId: admin.salonId, isActive: true },
+      select: { id: true, name: true, segment: true },
       orderBy: { sortOrder: "asc" },
     }),
   ]);
@@ -28,6 +34,7 @@ export default async function AdminCalendarPage() {
         <p className="text-xs text-muted-foreground">Daily, weekly, and monthly studio schedule.</p>
       </div>
       <CalendarViewClient
+        businessType={(salon?.businessType ?? "UNISEX") as SalonBusinessTypeValue}
         appointments={appointments.map((a) => ({
           ...a,
           startAt: a.startAt.toISOString(),

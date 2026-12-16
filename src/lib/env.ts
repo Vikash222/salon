@@ -32,6 +32,8 @@ const serverEnvSchema = z.object({
   SMTP_FROM: z.string().default("Atelier Luxe Salon <noreply@atelierluxe.salon>"),
   SMS_WEBHOOK_URL: z.string().default(""),
   SMS_WEBHOOK_TOKEN: z.string().default(""),
+  GOOGLE_CLIENT_ID: z.string().default(""),
+  GOOGLE_CLIENT_SECRET: z.string().default(""),
 });
 
 let cachedServerEnv: z.infer<typeof serverEnvSchema> | null = null;

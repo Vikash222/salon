@@ -3,9 +3,10 @@ import { requirePageAdmin } from "@/server/auth/guards";
 import { prisma } from "@/server/db/prisma";
 
 export default async function AdminUsersPage() {
-  await requirePageAdmin("users:manage");
+  const admin = await requirePageAdmin("users:manage");
   const [admins, roles] = await Promise.all([
     prisma.adminUser.findMany({
+      where: { salonId: admin.salonId },
       include: {
         user: { select: { id: true, name: true, email: true, isActive: true } },
         role: { select: { name: true } },

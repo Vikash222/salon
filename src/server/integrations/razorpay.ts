@@ -3,12 +3,12 @@ import Razorpay from "razorpay";
 import { ServiceUnavailableError } from "@/lib/errors";
 import { getEffectiveRazorpayConfig } from "@/server/services/integration-config.service";
 
-export async function getRazorpayClient(): Promise<{
+export async function getRazorpayClient(salonId?: string): Promise<{
   client: Razorpay;
   keyId: string;
   keySecret: string;
 }> {
-  const cfg = await getEffectiveRazorpayConfig();
+  const cfg = await getEffectiveRazorpayConfig(salonId);
   if (!cfg.enabled) {
     throw new ServiceUnavailableError(
       "Online Razorpay payments are currently disabled in Admin Settings.",
